@@ -1890,7 +1890,8 @@
       ctx.globalAlpha = prog > 0.7 ? 1 - (prog - 0.7) / 0.3 : 1;
       ctx.translate(cx, cy);
       ctx.scale(scale, scale);
-      ctx.font = `700 ${Math.round(Math.min(58, Math.max(26, cw / 12)))}px "Jua", "Noto Sans KR", sans-serif`;
+      const portrait = ch > cw;
+      ctx.font = `700 ${Math.round(Math.min(58, Math.max(24, cw / (portrait ? 14.5 : 12))))}px "Jua", "Noto Sans KR", sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(20,8,45,0.85)'; ctx.lineJoin = 'round';
       ctx.strokeText(info.label, 0, 0);
