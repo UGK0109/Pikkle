@@ -1,4 +1,4 @@
-/* Dance Party - original Web Audio dance tracks (31 songs, incl. 4 K-POP style) + multi-coach choreography mapping */
+/* Dance Party - original Web Audio dance tracks (31 synth songs incl. 4 K-POP style) + 5 Korean vocal dance songs (MP3) + multi-coach choreography mapping */
 (function () {
   'use strict';
   const DP = (window.DP = window.DP || {});
@@ -20,6 +20,19 @@
     const i = ((deg % 7) + 7) % 7;
     return key + 12 * (oct + o) + MAJOR[i];
   }
+
+  // ------------------------------------------------------- vocal songs (MP3)
+  // Original Korean-lyric dance songs with real vocals, generated for this game.
+  // `durationSec` is the exact length reported when the song was generated.
+  // They are fetched + decoded into an AudioBuffer at play time (audioUrl); the
+  // synth fields below are only used as a fallback if the MP3 cannot be loaded.
+  const VOCAL_TRACKS_RAW = [
+    { title: '스타 라이트', emoji: '🌟', style: 'kpop', bpm: 120, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 901, target: 50, tag: 'K-POP', audioUrl: 'assets/songs/vocal-kpop-star.mp3', hasVocals: true, durationSec: 121 },
+    { title: '해피 점프', emoji: '🎉', style: 'bubble', bpm: 124, difficulty: 1, key: 65, prog: [1, 4, 5, 4], seed: 902, target: 50, tag: '치어풀', audioUrl: 'assets/songs/vocal-happy-jump.mp3', hasVocals: true, durationSec: 120 },
+    { title: '네온 디스코', emoji: '🪩', style: 'disco', bpm: 118, difficulty: 2, key: 62, prog: [1, 6, 4, 5], seed: 903, target: 52, tag: '디스코', audioUrl: 'assets/songs/vocal-neon-disco.mp3', hasVocals: true, durationSec: 118 },
+    { title: '썸머 파티', emoji: '🏖️', style: 'tropical', bpm: 115, difficulty: 1, key: 63, prog: [1, 5, 6, 4], seed: 904, target: 54, tag: '트로피컬', audioUrl: 'assets/songs/vocal-summer-party.mp3', hasVocals: true, durationSec: 121 },
+    { title: '일렉트로 펀', emoji: '⚡', style: 'synthpop', bpm: 126, difficulty: 2, key: 66, prog: [6, 4, 1, 5], seed: 905, target: 50, tag: '일렉트로', audioUrl: 'assets/songs/vocal-electro-fun.mp3', hasVocals: true, durationSec: 120 },
+  ];
 
   // ------------------------------------------------------------ track list
   // style: bubble | disco | tropical | chiptune | synthpop | funk | kpop
@@ -70,12 +83,24 @@
     kpop: ['#ff6fb5', '#8a7bff'],
   };
 
-  // Every built-in track is a full ~2 minute song: at least 115 seconds and kept
+  // Every built-in synth track is a full ~2 minute song: at least 115 seconds and kept
   // within 115~135 seconds by choosing a whole number of bars. The offline pre-render
   // buffer is sized from this exact `duration`, so the two always match.
   const MIN_TRACK_SEC = 115;
   const MAX_TRACK_SEC = 135;
-  const TRACKS = RAW_TRACKS.map((t, i) => {
+  const VOCAL_TRACKS = VOCAL_TRACKS_RAW.map((t, i) => {
+    const cols = STYLE_COLORS[t.style] || ['#ff6fb5', '#8a7bff'];
+    const duration = t.durationSec;
+    const bars = Math.max(8, Math.round((duration * t.bpm) / 240));
+    return Object.assign({}, t, {
+      id: 'vocal-' + String(i + 1).padStart(2, '0'),
+      bars,
+      duration,
+      colorA: cols[0],
+      colorB: cols[1],
+    });
+  });
+  const SYNTH_TRACKS = RAW_TRACKS.map((t, i) => {
     const wanted = Math.min(MAX_TRACK_SEC, Math.max(MIN_TRACK_SEC, 120 + (t.seed % 9)));
     let bars = Math.max(8, Math.round((wanted * t.bpm) / 240));
     let duration = (bars * 240) / t.bpm;
@@ -90,6 +115,9 @@
       colorB: cols[1],
     });
   });
+  // Korean vocal songs come first so the home screen opens on them; the 31
+  // original synth songs stay available below them.
+  const TRACKS = VOCAL_TRACKS.concat(SYNTH_TRACKS);
 
   // ------------------------------------------------------------- styles
   const STYLES = {

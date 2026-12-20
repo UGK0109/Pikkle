@@ -191,13 +191,44 @@
   const POSE_BY_ID = {};
   for (const p of POSES) POSE_BY_ID[p.id] = p;
 
+  // --------------------------------------------------- body visibility gate
+  // When only the face/head is in the camera frame, MediaPipe still guesses
+  // the arms with low visibility or coordinates outside the frame. Those are
+  // NOT real dance moves, so nothing may be scored or rewarded unless both
+  // shoulders and at least one complete arm (elbow + wrist) are clearly seen
+  // inside the actual camera frame.
+  const BODY_VIS_MIN = 0.45;
+  const FRAME_LO = 0.02;
+  const FRAME_HI = 0.98;
+  const ARM_VIS_LM = { elL: 13, elR: 14, wrL: 15, wrR: 16 };
+
+  function landmarkSeen(l) {
+    if (!l) return false;
+    const v = l.visibility == null ? 1 : l.visibility;
+    if (!(v >= BODY_VIS_MIN)) return false;
+    if (!isFinite(l.x) || !isFinite(l.y)) return false;
+    return l.x >= FRAME_LO && l.x <= FRAME_HI && l.y >= FRAME_LO && l.y <= FRAME_HI;
+  }
+
+  function bodyCheck(landmarks) {
+    const L = landmarks || [];
+    const shoulders = landmarkSeen(L[11]) && landmarkSeen(L[12]);
+    const armL = landmarkSeen(L[13]) && landmarkSeen(L[15]);
+    const armR = landmarkSeen(L[14]) && landmarkSeen(L[16]);
+    const ok = shoulders && (armL || armR);
+    return { shoulders, armL, armR, bothArms: armL && armR, ok, visible: ok };
+  }
+
   function evaluate(poseId, landmarks, aspect) {
     const fn = EVAL[poseId];
-    if (!fn) return { score: 0, match: false };
+    if (!fn) return { score: 0, match: false, bodyVisible: false, warn: '' };
+    if (!bodyCheck(landmarks).ok) {
+      return { score: 0, match: false, accuracy: 0, pct: 0, bodyVisible: false, warn: '팔이 안 보여요!' };
+    }
     try {
-      return fn(buildInfo(landmarks, aspect));
+      return Object.assign({ bodyVisible: true, warn: '' }, fn(buildInfo(landmarks, aspect)));
     } catch (e) {
-      return { score: 0, match: false };
+      return { score: 0, match: false, bodyVisible: false, warn: '팔이 안 보여요!' };
     }
   }
 
@@ -886,14 +917,19 @@
   function evaluateRoutine(routineOrId, phase, landmarks, aspect, opts) {
     opts = opts || {};
     const rt = typeof routineOrId === 'string' ? ROUTINE_BY_ID[routineOrId] : routineOrId;
-    if (!rt || !landmarks) return { accuracy: 0, pct: 0, score: 0, match: false };
+    if (!rt || !landmarks) return { accuracy: 0, pct: 0, score: 0, match: false, bodyVisible: false, warn: '' };
+    // Face-only guard: no shoulders + arm in frame → 0% and never any points.
+    const body = bodyCheck(landmarks);
+    if (!body.ok) {
+      return { accuracy: 0, pct: 0, score: 0, match: false, bodyVisible: false, warn: '팔이 안 보여요!' };
+    }
     let exp, obs;
     try {
       exp = featuresOf(geoFromJoints(routineJointSet(rt, phase)));
       const I = buildInfo(landmarks, aspect || 16 / 9);
       obs = featuresOf(geoFromInfo(I));
     } catch (e) {
-      return { accuracy: 0, pct: 0, score: 0, match: false };
+      return { accuracy: 0, pct: 0, score: 0, match: false, bodyVisible: false, warn: '팔이 안 보여요!' };
     }
     const tolScale = opts.tolScale || 1;
     const useLegs = !opts.noLegs;
@@ -904,6 +940,8 @@
       const e = exp[f.id], o = obs[f.id];
       if (e == null || o == null) continue;
       if (f.vis && vis && vis[f.vis] != null && vis[f.vis] < 0.22) continue;
+      // An arm side that is hidden / out of frame is not judged either way.
+      if (ARM_VIS_LM[f.id] != null && !landmarkSeen(landmarks[ARM_VIS_LM[f.id]])) continue;
       const dev = featureDelta(f, e, NEUTRAL_FEATURES[f.id]);
       const w = f.base * (0.22 + Math.min(2.6, dev) * 1.15);
       const d = featureDelta(f, e, o);
@@ -911,7 +949,7 @@
       sumW += w; sumS += w * sim;
     }
     const acc = sumW > 0 ? sumS / sumW : 0;
-    return { accuracy: acc, pct: Math.round(acc * 100), score: acc, match: acc >= 0.5 };
+    return { accuracy: acc, pct: Math.round(acc * 100), score: acc, match: acc >= 0.5, bodyVisible: true, warn: '' };
   }
   function geoFromInfoSafeVis(lm) {
     if (!lm) return null;
@@ -961,6 +999,7 @@
     POSES, POSE_BY_ID, evaluate, buildInfo,
     characterSVG, stickSVG: characterSVG, stickJoints, PALETTES,
     ROUTINES, ROUTINE_BY_ID, routineJoints, rigToJoints, dancerSVG, evaluateRoutine, routineLandmarks,
+    bodyCheck, landmarkSeen,
     _EVAL: EVAL, _FEATURES: FEATURES, _NEUTRAL: NEUTRAL_FEATURES,
   };
 })();

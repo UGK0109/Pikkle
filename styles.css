@@ -222,6 +222,9 @@ button { font-family: inherit; }
 .tc-meta { font-size: clamp(.7rem, 1.9vmin, .84rem); font-weight: 800; opacity: .85; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .tc-stars { color: #ff8a00; letter-spacing: 1px; }
 .tc-tag { position: absolute; top: 7px; right: 7px; font-size: 10px; font-weight: 800; background: rgba(255, 255, 255, .78); padding: 2px 8px; border-radius: 999px; opacity: .9; }
+.tc-vocal { align-self: flex-start; display: inline-flex; align-items: center; gap: 2px; font-family: var(--font-display); font-size: clamp(.64rem, 1.7vmin, .76rem); font-weight: 900; line-height: 1.3; color: #fff; background: linear-gradient(90deg, #ff2f92, #b04dff); padding: 1px 8px; border-radius: 999px; box-shadow: 0 2px 0 rgba(74, 22, 135, .28); white-space: nowrap; letter-spacing: -.1px; }
+.track-card.vocal { border-color: rgba(255, 47, 146, .6); }
+.track-card.vocal.selected { border-color: #4a1687; }
 .tc-check { position: absolute; right: 8px; bottom: 8px; width: 24px; height: 24px; border-radius: 50%; background: #4a1687; color: #fff; display: none; place-items: center; font-weight: 900; font-size: 15px; }
 .track-card.selected .tc-check { display: grid; }
 .track-card.selected .tc-tag { right: 36px; }
@@ -489,6 +492,10 @@ button { font-family: inherit; }
 .pp-judge[data-grade="miss"] { color: #9a8fb5; }
 .pp-score { font-family: var(--font-display); font-size: clamp(1.45rem, 4.4vmin, 2.4rem); line-height: 1; color: #34125e; font-variant-numeric: tabular-nums; }
 .pp-combo { font-weight: 800; font-size: clamp(.68rem, 1.9vmin, .9rem); color: #ff7a00; min-height: 1.2em; }
+.pp-warn { display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-weight: 900; font-size: clamp(.64rem, 1.9vmin, .86rem); color: #fff; background: linear-gradient(90deg, #ff5f6d, #ff8a3d); border-radius: 999px; padding: 1px 8px; margin: 1px 0; text-align: center; line-height: 1.35; text-shadow: 0 1px 1px rgba(0, 0, 0, .2); animation: warnPulse 1s ease-in-out infinite; }
+.pp-warn[hidden] { display: none; }
+.player-panel.arms-hidden .pp-acc { color: #b42318; background: #ffe4e0; }
+@keyframes warnPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
 .judge-pop { animation: judgePop .55s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes judgePop { 0% { transform: scale(1); } 35% { transform: scale(1.06) rotate(-1deg); } 100% { transform: scale(1); } }
 

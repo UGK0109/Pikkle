@@ -224,13 +224,13 @@
     for (const t of list) {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'track-card' + (t.style === 'kpop' ? ' kpop' : '') + (state.selectedTrack && state.selectedTrack.id === t.id ? ' selected' : '');
+      card.className = 'track-card' + (t.style === 'kpop' ? ' kpop' : '') + (t.hasVocals ? ' vocal' : '') + (state.selectedTrack && state.selectedTrack.id === t.id ? ' selected' : '');
       card.dataset.id = t.id;
       card.style.setProperty('--ca', t.colorA);
       card.style.setProperty('--cb', t.colorB);
       card.innerHTML =
         `<span class="tc-emoji">${t.emoji}</span>` +
-        `<span class="tc-info"><span class="tc-title">${escapeHtml(t.title)}</span>` +
+        `<span class="tc-info">${t.hasVocals ? '<span class="tc-vocal">🎤 가사·보컬</span>' : ''}<span class="tc-title">${escapeHtml(t.title)}</span>` +
         `<span class="tc-meta"><span class="tc-stars">${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}</span>` +
         `<span>${t.bpm} BPM</span><span>${fmtTime(t.duration)}</span></span></span>` +
         `<span class="tc-tag">${t.tag}</span><span class="tc-check">✓</span>`;
@@ -253,7 +253,7 @@
     if (sel) {
       els.selectionInfo.textContent = sel.isExternal
         ? `${sel.emoji} ${sel.title} · 무음 · ${sel.bpm}BPM · ${'★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`
-        : `${sel.emoji || '🎵'} ${sel.title} · ${sel.isCustom ? '내 노래' : sel.bpm + 'BPM · ' + '★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`;
+        : `${sel.emoji || '🎵'} ${sel.title}${sel.hasVocals ? ' 🎤 가사·보컬' : ''} · ${sel.isCustom ? '내 노래' : sel.bpm + 'BPM · ' + '★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`;
       els.btnStart.disabled = false;
     } else {
       els.selectionInfo.textContent = '🎵 노래를 골라 주세요!';
@@ -444,8 +444,14 @@
   function validateAudioBuffer(buffer, track) {
     if (!buffer) throw new Error('오디오 버퍼가 없어요');
     if (!buffer.numberOfChannels || !buffer.length) throw new Error('빈 오디오 버퍼예요');
-    const expect = Math.round((track ? track.duration : buffer.duration) * buffer.sampleRate);
-    if (Math.abs(buffer.length - expect) > 1) throw new Error(`버퍼 길이 불일치 (${buffer.length} vs ${expect})`);
+    if (track && track.audioUrl) {
+      // MP3 decode frames can differ from the reported length by a few tenths of a second.
+      const diffSec = Math.abs(buffer.duration - track.duration);
+      if (diffSec > 1.5) throw new Error(`버퍼 길이 불일치 (${buffer.duration.toFixed(2)}s vs ${track.duration}s)`);
+    } else {
+      const expect = Math.round((track ? track.duration : buffer.duration) * buffer.sampleRate);
+      if (Math.abs(buffer.length - expect) > 1) throw new Error(`버퍼 길이 불일치 (${buffer.length} vs ${expect})`);
+    }
     let peak = 0, rmsSum = 0, bad = 0;
     for (let c = 0; c < buffer.numberOfChannels; c++) {
       const d = buffer.getChannelData(c);
@@ -475,8 +481,34 @@
     if (!track) { setReadyMusicNote('', false); return; }
     if (track.isExternal) { setReadyMusicNote('📺 외부 노래 (무음)', true); return; }
     if (track.isCustom) { setReadyMusicNote('🎧 내 노래 재생', true); return; }
-    if (getPreparedAudio(track)) setReadyMusicNote('🎵 음악 준비 완료!', true);
-    else setReadyMusicNote('🎵 음악 미리 준비 중…', false);
+    if (getPreparedAudio(track)) setReadyMusicNote(track.hasVocals ? '🎤 보컬 음원 준비 완료!' : '🎵 음악 준비 완료!', true);
+    else setReadyMusicNote(track.audioUrl ? '🎤 보컬 음원 불러오는 중...' : '🎵 음악 미리 준비 중…', false);
+  }
+  function decodeAudioBufferCompat(ctx, arrayBuffer) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const ok = (b) => { if (!settled) { settled = true; resolve(b); } };
+      const fail = (e) => { if (!settled) { settled = true; reject(e || new Error('음원 디코딩 실패')); } };
+      try {
+        const p = ctx.decodeAudioData(arrayBuffer, ok, fail);
+        if (p && p.then) p.then(ok, fail);
+      } catch (e) { fail(e); }
+    });
+  }
+  // Korean vocal songs are real MP3 files: fetch → decodeAudioData → AudioBuffer.
+  // The decoded buffer goes through the same single AudioBufferSourceNode path as
+  // the pre-rendered synth tracks, so playback stays smooth under MediaPipe load.
+  async function loadVocalAudioBuffer(track) {
+    if (!engine) ensureEngineInGesture();
+    const ctx = engine && engine.ctx;
+    if (!ctx) throw new Error('AudioContext를 만들 수 없어요');
+    const res = await fetch(track.audioUrl);
+    if (!res.ok) throw new Error(`보컬 MP3 HTTP ${res.status}`);
+    const data = await res.arrayBuffer();
+    if (!data || !data.byteLength) throw new Error('보컬 MP3가 비어 있어요');
+    const buffer = await decodeAudioBufferCompat(ctx, data);
+    if (!buffer || !buffer.length) throw new Error('디코딩된 보컬 버퍼가 비어 있어요');
+    return buffer;
   }
   function prepareTrackAudio(track) {
     game.audioPrepKey = '';
@@ -489,19 +521,36 @@
       game.audioPrepPromise = Promise.resolve(cached);
       return game.audioPrepPromise;
     }
-    setReadyMusicNote('🎵 음악 미리 준비 중…', false);
+    setReadyMusicNote(track.audioUrl ? '🎤 보컬 음원 불러오는 중...' : '🎵 음악 미리 준비 중…', false);
     const p = (async () => {
+      let buffer = null, stats = null, usedSynthFallback = false;
+      if (track.audioUrl) {
+        try {
+          buffer = await loadVocalAudioBuffer(track);
+          stats = validateAudioBuffer(buffer, track);
+        } catch (ve) {
+          console.warn('[dance-party] 보컬 음원 로드 실패 → 신스로 대체합니다', ve);
+          buffer = null;
+        }
+      }
       try {
-        const buffer = await DP.tracks.renderTrackToBuffer(track, PRERENDER_SAMPLE_RATE);
-        const stats = validateAudioBuffer(buffer, track);
+        if (!buffer) {
+          usedSynthFallback = !!track.audioUrl;
+          buffer = await DP.tracks.renderTrackToBuffer(track, PRERENDER_SAMPLE_RATE);
+          stats = validateAudioBuffer(buffer, track);
+        }
         buffer.__dpStats = stats; // diagnostics/tests only
+        buffer.__dpSource = track.audioUrl && !usedSynthFallback ? 'vocal-mp3' : 'synth';
         if (preparedBuffers.size >= MAX_PREPARED_BUFFERS) {
           const oldest = preparedBuffers.keys().next().value;
           preparedBuffers.delete(oldest);
         }
         preparedBuffers.set(key, buffer);
         if (game.song && trackAudioKey(game.song) === key && game.phase === 'ready') {
-          setReadyMusicNote('🎵 음악 준비 완료!', true);
+          setReadyMusicNote(
+            usedSynthFallback ? '🎵 음악 준비됨 (실시간 합성)' : track.hasVocals ? '🎤 보컬 음원 준비 완료!' : '🎵 음악 준비 완료!',
+            true
+          );
         }
         return buffer;
       } catch (e) {
@@ -527,10 +576,14 @@
     const timer = setTimeout(() => {
       if (done) return;
       shown = true;
-      setLoading(true, '🎵 음악을 미리 준비하고 있어요…', 100, '처음 한 번만 만들면 다음부터는 바로 시작돼요!');
+      if (track.audioUrl) {
+        setLoading(true, '🎤 보컬 음원 불러오는 중...', 100, '가사와 보컬이 들어간 노래예요. 잠시만 기다려 주세요!');
+      } else {
+        setLoading(true, '🎵 음악을 미리 준비하고 있어요…', 100, '처음 한 번만 만들면 다음부터는 바로 시작돼요!');
+      }
     }, 450);
     let guard = null;
-    const timeout = new Promise((res) => { guard = setTimeout(() => res(null), 15000); });
+    const timeout = new Promise((res) => { guard = setTimeout(() => res(null), track.audioUrl ? 20000 : 15000); });
     try {
       return await Promise.race([p, timeout]);
     } finally {
@@ -887,9 +940,10 @@
       d.style.setProperty('--pc', PLAYER_COLORS[i].hex);
       d.innerHTML =
         `<div class="pp-top"><span class="pp-badge">${PLAYER_COLORS[i].name}</span><span class="pp-acc">0%</span><span class="pp-judge"></span></div>` +
+        `<div class="pp-warn" hidden></div>` +
         `<div class="pp-score">0</div><div class="pp-combo"></div>`;
       els.playersBar.appendChild(d);
-      els.panels.push({ root: d, score: d.querySelector('.pp-score'), combo: d.querySelector('.pp-combo'), judge: d.querySelector('.pp-judge'), acc: d.querySelector('.pp-acc') });
+      els.panels.push({ root: d, score: d.querySelector('.pp-score'), combo: d.querySelector('.pp-combo'), judge: d.querySelector('.pp-judge'), acc: d.querySelector('.pp-acc'), warn: d.querySelector('.pp-warn') });
     }
     els.poseTotal.textContent = game.timeline.blocks.length;
     updatePoseCard(0);
@@ -1303,7 +1357,7 @@
         const lm = demoLandmarksFor(i, blk, t);
         game.demoLms[i] = lm;
         const r = DP.poses.evaluateRoutine(blk.routines[i], ph, lm, aspect, { tolScale });
-        game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct };
+        game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct, bodyVisible: r.bodyVisible !== false, warn: r.warn || '' };
       }
       return;
     }
@@ -1312,10 +1366,10 @@
     const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
     for (let i = 0; i < n; i++) {
       const item = z[i];
-      if (!item) { game.zoneMatch[i] = { matched: false, score: 0, pct: 0 }; continue; }
+      if (!item) { game.zoneMatch[i] = { matched: false, score: 0, pct: 0, bodyVisible: false, warn: '' }; continue; }
       const ph = DP.tracks.routinePhaseAt(game.song, blk, i, t);
       const r = DP.poses.evaluateRoutine(blk.routines[i], ph, item.lm, aspect, { tolScale });
-      game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct };
+      game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct, bodyVisible: r.bodyVisible !== false, warn: r.warn || '' };
     }
     const chips = els.zoneLabels.children;
     for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('dim', !z[i]);
@@ -1360,6 +1414,13 @@
           panel.root.classList.toggle('matching', p.liveMatch);
           const txt = p.accPct + '%';
           if (panel.acc && panel.acc.textContent !== txt) panel.acc.textContent = txt;
+          // Face-only guard: show a short hint so the player steps back.
+          const warnTxt = zm.bodyVisible === false && zm.warn ? zm.warn : '';
+          if (panel.warn) {
+            if (panel.warn.textContent !== warnTxt) panel.warn.textContent = warnTxt;
+            panel.warn.hidden = !warnTxt;
+          }
+          panel.root.classList.toggle('arms-hidden', !!warnTxt);
         }
       }
       const frac = Math.min(1, Math.max(0, (t - blk.start) / (blk.end - blk.start)));
@@ -2000,6 +2061,8 @@
     cacheEls();
     video = els.camVideo;
     initHome();
+    // The first vocal song is selected by default; all synth songs remain selectable.
+    if (!state.selectedTrack && DP.tracks.TRACKS.length) state.selectedTrack = DP.tracks.TRACKS[0];
     renderTracks();
     requestAnimationFrame(loop);
   }
