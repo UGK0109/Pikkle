@@ -1,0 +1,1385 @@
+/* Dance Party - main app: home UI, camera, MediaPipe PoseLandmarker (1~3 players),
+ * scoring, stage rendering, time-lapse recording, results. */
+(function () {
+  'use strict';
+  const DP = window.DP;
+  const $ = (id) => document.getElementById(id);
+  const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+  const nextTick = () => new Promise((res) => requestAnimationFrame(() => res()));
+  async function waitFor(cond, timeoutMs) {
+    const t0 = performance.now();
+    while (performance.now() - t0 < timeoutMs) {
+      if (cond()) return true;
+      await sleep(40);
+    }
+    return cond();
+  }
+
+  const PLAYER_COLORS = [
+    { hex: '#2ec5ff', name: '1P' },
+    { hex: '#ff4fa3', name: '2P' },
+    { hex: '#ffc61a', name: '3P' },
+  ];
+  const GRADE_INFO = {
+    perfect: { label: 'PERFECT!', base: 1000, color: '#ff2f92' },
+    great: { label: 'GREAT!', base: 700, color: '#9b6bff' },
+    good: { label: 'GOOD', base: 400, color: '#2ec5ff' },
+    miss: { label: '아쉬워요', base: 0, color: '#b7a9d6' },
+  };
+  const POSE_CONN = [
+    [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+    [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28],
+    [0, 7], [0, 8], [7, 11], [8, 12],
+  ];
+
+  const state = {
+    playerCount: 1,
+    facing: 'user',
+    tlSpeed: 4,
+    selectedTrack: null,
+    filter: 0,
+    screen: 'home',
+    customUrl: null,
+  };
+
+  const game = {
+    phase: 'idle', // idle | loading | error | countdown | playing | paused | finishing | result
+    song: null,
+    timeline: null,
+    blockIdx: -1,
+    blockFinalized: true,
+    players: [],
+    demo: false,
+    t: 0,
+    lastT: 0,
+    zones: [],
+    zoneMatch: [],
+    zoneFlash: [],
+    demoPlan: [],
+    particles: [],
+    detected: { landmarks: [], time: 0 },
+    lastDetect: 0,
+    lastVideoTime: -1,
+    cameraReady: false,
+    timelapse: null,
+    tlUrl: null,
+    wakeLock: null,
+  };
+
+  const els = {};
+  let video = null;
+  let camStream = null;
+  let landmarker = null;
+  let landmarkerPromise = null;
+  let engine = null;
+  let audioEl = null;
+  const synth = { timer: null, session: null, music: null, startCtx: 0, nextStep: 0, totalSteps: 0, stepSec: 0, fallbackStart: 0 };
+
+  // ---------------------------------------------------------------- helpers
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function fmtTime(sec) {
+    sec = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+  function fmtNum(n) { return String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+  function timestampForName(d) {
+    d = d || new Date();
+    const p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  }
+  function fmtDate(d) {
+    const p = (x) => String(x).padStart(2, '0');
+    return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function camel(id) { return id.replace(/-([a-z0-9])/g, (m, c) => c.toUpperCase()); }
+
+  function cacheEls() {
+    const ids = [
+      'screen-home', 'screen-stage', 'screen-result', 'player-select', 'player-note', 'btn-camera', 'camera-label',
+      'speed-select', 'diff-filter', 'track-grid', 'custom-card', 'custom-file', 'custom-meta', 'song-count',
+      'selection-info', 'btn-start', 'stage-canvas', 'cam-video', 'tl-canvas', 'zone-labels', 'hud-emoji', 'hud-title',
+      'hud-progress-fill', 'rec-speed', 'rec-frames', 'hud-time', 'btn-pause', 'pose-card', 'pose-stick', 'pose-name',
+      'pose-emoji', 'pose-hint', 'pose-count', 'pose-total', 'next-card', 'next-stick', 'next-name', 'pose-timer-fill',
+      'players-bar', 'countdown', 'pause-overlay', 'btn-resume', 'btn-switch-cam', 'btn-finish', 'btn-quit',
+      'loading-overlay', 'loading-spinner', 'loading-text', 'loading-sub', 'loading-bar-fill', 'loading-actions',
+      'btn-loading-retry', 'btn-loading-demo', 'btn-loading-home', 'result-title', 'result-song', 'result-praise',
+      'podium', 'tl-video', 'tl-placeholder', 'tl-status', 'tl-progress-wrap', 'tl-progress-fill', 'btn-download',
+      'btn-retry', 'btn-home',
+    ];
+    for (const id of ids) els[camel(id)] = $(id);
+    els.loadingCard = document.querySelector('.loading-card');
+    els.resultScroll = document.querySelector('.result-scroll');
+    els.panels = [];
+  }
+
+  function showScreen(name) {
+    state.screen = name;
+    els.screenHome.classList.toggle('active', name === 'home');
+    els.screenStage.classList.toggle('active', name === 'stage');
+    els.screenResult.classList.toggle('active', name === 'result');
+  }
+
+  // ---------------------------------------------------------------- home UI
+  function renderTracks() {
+    const grid = els.trackGrid;
+    Array.from(grid.querySelectorAll('.track-card:not(.custom-card)')).forEach((n) => n.remove());
+    const list = DP.tracks.TRACKS.filter((t) => state.filter === 0 || t.difficulty === state.filter);
+    for (const t of list) {
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'track-card' + (state.selectedTrack && state.selectedTrack.id === t.id ? ' selected' : '');
+      card.dataset.id = t.id;
+      card.style.setProperty('--ca', t.colorA);
+      card.style.setProperty('--cb', t.colorB);
+      card.innerHTML =
+        `<span class="tc-emoji">${t.emoji}</span>` +
+        `<span class="tc-info"><span class="tc-title">${escapeHtml(t.title)}</span>` +
+        `<span class="tc-meta"><span class="tc-stars">${'★'.repeat(t.difficulty)}${'☆'.repeat(3 - t.difficulty)}</span>` +
+        `<span>${t.bpm} BPM</span><span>${fmtTime(t.duration)}</span></span></span>` +
+        `<span class="tc-tag">${t.tag}</span><span class="tc-check">✓</span>`;
+      card.addEventListener('click', () => selectTrack(t));
+      grid.appendChild(card);
+    }
+    els.songCount.textContent = `(${DP.tracks.TRACKS.length}곡)`;
+    updateSelectionUI();
+  }
+
+  function updateSelectionUI() {
+    const sel = state.selectedTrack;
+    els.customCard.classList.toggle('selected', !!(sel && sel.isCustom));
+    els.trackGrid.querySelectorAll('.track-card[data-id]').forEach((c) => {
+      c.classList.toggle('selected', !!(sel && c.dataset.id === sel.id));
+    });
+    if (sel) {
+      els.selectionInfo.textContent = `${sel.emoji || '🎵'} ${sel.title} · ${sel.isCustom ? '내 노래' : sel.bpm + 'BPM · ' + '★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`;
+      els.btnStart.disabled = false;
+    } else {
+      els.selectionInfo.textContent = '🎵 노래를 골라 주세요!';
+      els.btnStart.disabled = true;
+    }
+  }
+
+  function selectTrack(track) {
+    state.selectedTrack = track;
+    updateSelectionUI();
+  }
+
+  async function onCustomFile(file) {
+    if (!file) return;
+    try {
+      if (state.customUrl) { try { URL.revokeObjectURL(state.customUrl); } catch (e) { /* ignore */ } }
+      const url = URL.createObjectURL(file);
+      state.customUrl = url;
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      probe.src = url;
+      await new Promise((res) => {
+        probe.onloadedmetadata = res;
+        probe.onerror = res;
+        setTimeout(res, 3500);
+      });
+      let dur = probe.duration;
+      if (!isFinite(dur) || dur <= 0) dur = 60;
+      dur = Math.min(90, Math.max(8, dur));
+      const baseName = (file.name || '내 노래').replace(/\.[^.]+$/, '');
+      const custom = {
+        id: 'custom',
+        title: baseName.length > 22 ? baseName.slice(0, 22) + '…' : baseName,
+        emoji: '🎧',
+        bpm: 120,
+        difficulty: 2,
+        key: 60,
+        prog: [1, 5, 6, 4],
+        seed: (Date.now() % 1000000) + 17,
+        duration: dur,
+        isCustom: true,
+        customUrl: url,
+        tag: '내 노래',
+        colorA: '#ffb36b',
+        colorB: '#ff8fd0',
+      };
+      els.customMeta.textContent = `🎧 ${custom.title} · ${fmtTime(dur)}${dur >= 90 ? ' (최대 90초)' : ''}`;
+      selectTrack(custom);
+    } catch (e) {
+      els.customMeta.textContent = '이 파일은 열 수 없어요. 다른 MP3를 골라 주세요.';
+    }
+  }
+
+  function initHome() {
+    els.playerSelect.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.playerCount = Number(btn.dataset.players);
+        els.playerSelect.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+        const notes = {
+          1: '화면 전체가 1P(하늘색) 구역이에요. 카메라 앞에 서면 AI가 춤을 봐요!',
+          2: '화면이 왼쪽 하늘색 1P · 오른쪽 핑크 2P 두 구역으로 나뉘어요. 나란히 서 주세요!',
+          3: '화면이 하늘색 1P · 핑크 2P · 노랑 3P 세 구역으로 나뉘어요. 나란히 서서 각자 구역에서 춤춰요!',
+        };
+        els.playerNote.textContent = notes[state.playerCount];
+      });
+    });
+    els.btnCamera.addEventListener('click', () => {
+      state.facing = state.facing === 'user' ? 'environment' : 'user';
+      els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
+    });
+    els.speedSelect.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.tlSpeed = Number(btn.dataset.speed);
+        els.speedSelect.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+    els.diffFilter.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.filter = Number(btn.dataset.diff);
+        els.diffFilter.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b === btn));
+        renderTracks();
+      });
+    });
+    els.customFile.addEventListener('change', () => {
+      const f = els.customFile.files && els.customFile.files[0];
+      if (f) onCustomFile(f);
+      els.customFile.value = '';
+    });
+    els.btnStart.addEventListener('click', () => {
+      if (state.selectedTrack) startGame(state.selectedTrack);
+    });
+
+    // result buttons
+    els.btnRetry.addEventListener('click', () => { if (game.song) startGame(game.song); });
+    els.btnHome.addEventListener('click', goHome);
+
+    // pause overlay
+    els.btnPause.addEventListener('click', () => togglePause(true));
+    els.btnResume.addEventListener('click', () => togglePause(false));
+    els.btnFinish.addEventListener('click', () => finishGame('early'));
+    els.btnQuit.addEventListener('click', quitToHome);
+    els.btnSwitchCam.addEventListener('click', switchCameraInGame);
+
+    // loading overlay buttons
+    els.btnLoadingRetry.addEventListener('click', () => {
+      const song = game.song;
+      hideLoading();
+      if (song) startGame(song);
+    });
+    els.btnLoadingDemo.addEventListener('click', () => {
+      hideLoading();
+      startDemo();
+    });
+    els.btnLoadingHome.addEventListener('click', () => { hideLoading(); goHome(); });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && game.phase === 'playing') togglePause(true);
+    });
+    window.addEventListener('pagehide', () => { stopMusic(); stopCamera(); });
+  }
+
+  // ---------------------------------------------------------------- audio
+  function ensureEngineInGesture() {
+    try {
+      if (!engine) engine = new DP.tracks.AudioEngine();
+      const ctx = engine.init();
+      if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    } catch (e) { console.warn('audio init failed', e); }
+  }
+
+  function startMusic(track) {
+    stopMusic();
+    if (track.isCustom) {
+      audioEl = new Audio(track.customUrl);
+      audioEl.preload = 'auto';
+      audioEl.addEventListener('ended', () => { if (game.phase === 'playing') finishGame('complete'); });
+      const pr = audioEl.play();
+      if (pr && pr.catch) pr.catch((e) => console.warn('custom audio play failed', e));
+      return;
+    }
+    const ctx = engine && engine.ctx;
+    if (!ctx) { synth.fallbackStart = performance.now(); synth.startCtx = 0; return; }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    synth.session = engine.newSession();
+    synth.music = new DP.tracks.TrackMusic(track);
+    synth.startCtx = ctx.currentTime + 0.2;
+    synth.nextStep = 0;
+    synth.totalSteps = synth.music.totalSteps;
+    synth.stepSec = synth.music.stepSec;
+    const tick = () => {
+      if (game.phase !== 'playing') return;
+      const now = ctx.currentTime;
+      const horizon = now + 0.24;
+      while (synth.nextStep < synth.totalSteps) {
+        const t = synth.startCtx + synth.nextStep * synth.stepSec;
+        if (t > horizon) break;
+        if (t >= now - 0.08) synth.music.triggerStep(synth.nextStep, Math.max(t, now), engine, synth.session);
+        synth.nextStep++;
+      }
+    };
+    synth.timer = setInterval(tick, 25);
+    tick();
+  }
+
+  function musicTime() {
+    if (game.song && game.song.isCustom) return audioEl ? audioEl.currentTime : 0;
+    const ctx = engine && engine.ctx;
+    if (!ctx || !synth.startCtx) {
+      return synth.fallbackStart ? (performance.now() - synth.fallbackStart) / 1000 : Math.max(0, game.t);
+    }
+    return Math.max(0, ctx.currentTime - synth.startCtx);
+  }
+
+  function pauseMusic() {
+    if (game.song && game.song.isCustom) { if (audioEl) audioEl.pause(); }
+    else if (engine && engine.ctx && engine.ctx.state === 'running') engine.ctx.suspend().catch(() => {});
+  }
+  function resumeMusic() {
+    if (game.song && game.song.isCustom) { if (audioEl) audioEl.play().catch(() => {}); }
+    else if (engine && engine.ctx && engine.ctx.state === 'suspended') engine.ctx.resume().catch(() => {});
+  }
+  function stopMusic() {
+    if (synth.timer) clearInterval(synth.timer);
+    synth.timer = null;
+    synth.startCtx = 0;
+    synth.fallbackStart = 0;
+    synth.nextStep = 0;
+    if (synth.session && engine && engine.ctx) {
+      const s = synth.session;
+      try { s.gain.setTargetAtTime(0, engine.ctx.currentTime, 0.03); } catch (e) { /* ignore */ }
+      setTimeout(() => { try { s.disconnect(); } catch (e) { /* ignore */ } }, 450);
+    }
+    synth.session = null;
+    synth.music = null;
+    if (audioEl) { try { audioEl.pause(); } catch (e) { /* ignore */ } audioEl = null; }
+    if (engine && engine.ctx && engine.ctx.state === 'suspended' && game.phase !== 'paused') {
+      engine.ctx.resume().catch(() => {});
+    }
+  }
+
+  function playCue(grade) {
+    if (!engine || !engine.ctx || engine.ctx.state !== 'running' || game.demo) return;
+    if (game.song && game.song.isCustom) return;
+    try {
+      const ctx = engine.ctx;
+      const t = ctx.currentTime + 0.01;
+      const notes = grade === 'perfect' ? [84, 88, 91] : grade === 'great' ? [81, 86] : [79];
+      notes.forEach((m, k) => engine.pluck(t + k * 0.055, m, 0.14, 0.5, 'triangle', 3200, engine.master));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------------------------------------------------------------- camera
+  async function startCamera() {
+    stopCamera();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('이 브라우저는 카메라를 지원하지 않아요.');
+    }
+    if (!window.isSecureContext) {
+      throw new Error('카메라를 쓰려면 HTTPS 주소로 열어야 해요. (GitHub Pages는 자동으로 HTTPS예요!)');
+    }
+    const attempts = [
+      { audio: false, video: { facingMode: { ideal: state.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } },
+      { audio: false, video: { facingMode: state.facing } },
+      { audio: false, video: true },
+    ];
+    let lastErr = null;
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        camStream = stream;
+        video.srcObject = stream;
+        try { await video.play(); } catch (e) { /* muted inline autoplay */ }
+        await waitFor(() => video.readyState >= 2 && video.videoWidth > 0, 2500);
+        game.cameraReady = true;
+        return;
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('카메라를 열 수 없어요.');
+  }
+  function stopCamera() {
+    if (camStream) {
+      try { camStream.getTracks().forEach((t) => t.stop()); } catch (e) { /* ignore */ }
+      camStream = null;
+    }
+    try { if (video && video.srcObject) video.srcObject = null; } catch (e) { /* ignore */ }
+    game.cameraReady = false;
+  }
+  function cameraErrorText(err) {
+    const name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return '카메라 권한이 거부됐어요. 주소창의 자물쇠/카메라 아이콘을 눌러 [카메라 허용]으로 바꾼 뒤 다시 시도해 주세요.';
+    }
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') return '카메라를 찾을 수 없어요. 다른 기기나 브라우저로 열어 주세요.';
+    if (name === 'NotReadableError') return '다른 앱이 카메라를 쓰고 있어요. 다른 앱을 닫고 다시 시도해 주세요.';
+    return (err && err.message) || '카메라를 열지 못했어요.';
+  }
+
+  // ------------------------------------------------------- pose landmarker
+  async function loadLandmarker() {
+    if (landmarker) return landmarker;
+    if (landmarkerPromise) return landmarkerPromise;
+    landmarkerPromise = (async () => {
+      const bases = [
+        'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14',
+        'https://unpkg.com/@mediapipe/tasks-vision@0.10.14',
+      ];
+      let vision = null, baseUsed = null, lastErr = null;
+      for (const base of bases) {
+        try {
+          vision = await import(/* webpackIgnore: true */ base + '/vision_bundle.mjs');
+          baseUsed = base;
+          break;
+        } catch (e) { lastErr = e; }
+      }
+      if (!vision) throw lastErr || new Error('AI 모델 라이브러리를 불러오지 못했어요.');
+      const fileset = await vision.FilesetResolver.forVisionTasks(baseUsed + '/wasm');
+      const model = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+      const makeOpts = (delegate) => ({
+        baseOptions: { modelAssetPath: model, delegate },
+        runningMode: 'VIDEO',
+        numPoses: 3,
+        minPoseDetectionConfidence: 0.5,
+        minPosePresenceConfidence: 0.5,
+        minTrackingConfidence: 0.5,
+        outputSegmentationMasks: false,
+      });
+      let lm = null;
+      try {
+        lm = await vision.PoseLandmarker.createFromOptions(fileset, makeOpts('GPU'));
+      } catch (e) {
+        lm = await vision.PoseLandmarker.createFromOptions(fileset, makeOpts('CPU'));
+      }
+      landmarker = lm;
+      return lm;
+    })();
+    try {
+      return await landmarkerPromise;
+    } catch (e) {
+      landmarkerPromise = null;
+      throw e;
+    }
+  }
+
+  function runDetection() {
+    if (!landmarker || game.demo) return;
+    if (!video || video.readyState < 2 || !video.videoWidth) return;
+    const now = performance.now();
+    if (now - game.lastDetect < 55 || video.currentTime === game.lastVideoTime) return;
+    game.lastDetect = now;
+    game.lastVideoTime = video.currentTime;
+    try {
+      const res = landmarker.detectForVideo(video, now);
+      game.detected = { landmarks: (res && res.landmarks) || [], time: now };
+    } catch (e) { /* sporadic detection errors are ignored */ }
+  }
+
+  // ----------------------------------------------------- zone assignment
+  function assignZones(poses, N) {
+    const zones = new Array(N).fill(null);
+    if (!poses || !poses.length) return zones;
+    const items = [];
+    for (let i = 0; i < poses.length; i++) {
+      const lm = poses[i];
+      if (!lm || lm.length < 29) continue;
+      const cx = ((1 - lm[11].x) + (1 - lm[12].x) + (1 - lm[23].x) + (1 - lm[24].x)) / 4;
+      const vis = [(lm[11].visibility == null ? 1 : lm[11].visibility), (lm[12].visibility == null ? 1 : lm[12].visibility),
+        (lm[23].visibility == null ? 1 : lm[23].visibility), (lm[24].visibility == null ? 1 : lm[24].visibility)].reduce((a, b) => a + b, 0);
+      if (cx < -0.2 || cx > 1.2 || vis < 1.0) continue;
+      items.push({ lm, cx });
+    }
+    if (!items.length) return zones;
+    if (N === 1) {
+      zones[0] = items.reduce((a, b) => (Math.abs(a.cx - 0.5) <= Math.abs(b.cx - 0.5) ? a : b));
+      return zones;
+    }
+    const pool = items.slice().sort((a, b) => Math.abs(a.cx - 0.5) - Math.abs(b.cx - 0.5)).slice(0, 6);
+    const limit = 0.5 / N + 0.15;
+    const emptyPenalty = 0.5 / N + 0.05;
+    const centers = Array.from({ length: N }, (_, i) => (i + 0.5) / N);
+    let best = null, bestCost = Infinity;
+    const used = new Array(pool.length).fill(false);
+    const cur = new Array(N).fill(null);
+    const rec = (zi, cost) => {
+      if (cost >= bestCost) return;
+      if (zi === N) { bestCost = cost; best = cur.slice(); return; }
+      cur[zi] = null;
+      rec(zi + 1, cost + emptyPenalty);
+      for (let k = 0; k < pool.length; k++) {
+        if (used[k]) continue;
+        const d = Math.abs(pool[k].cx - centers[zi]);
+        if (d > limit) continue;
+        used[k] = true; cur[zi] = pool[k];
+        rec(zi + 1, cost + d);
+        used[k] = false;
+      }
+      cur[zi] = null;
+    };
+    rec(0, 0);
+    return best || zones;
+  }
+
+  // -------------------------------------------------------- game lifecycle
+  function makePlayers(n) {
+    return Array.from({ length: n }, (_, i) => ({
+      idx: i, score: 0, combo: 0, maxCombo: 0,
+      counts: { perfect: 0, great: 0, good: 0, miss: 0 },
+      acc: { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 },
+      liveMatch: false, lastGrade: null,
+    }));
+  }
+  function resetAcc(p) { p.acc = { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 }; }
+
+  function setLoading(on, text, pct, sub) {
+    if (!on) { els.loadingOverlay.classList.add('hidden'); return; }
+    els.loadingOverlay.classList.remove('hidden');
+    els.loadingCard.classList.remove('error');
+    els.loadingSpinner.style.display = '';
+    els.loadingActions.classList.add('hidden');
+    if (text) els.loadingText.textContent = text;
+    if (sub) els.loadingSub.textContent = sub;
+    if (pct != null) els.loadingBarFill.style.width = pct + '%';
+  }
+  function hideLoading() { els.loadingOverlay.classList.add('hidden'); }
+  function showLoadingError(title, sub) {
+    els.loadingOverlay.classList.remove('hidden');
+    els.loadingCard.classList.add('error');
+    els.loadingSpinner.style.display = 'none';
+    els.loadingText.textContent = title;
+    els.loadingSub.textContent = sub;
+    els.loadingActions.classList.remove('hidden');
+  }
+
+  function openStageUI() {
+    showScreen('stage');
+    els.pauseOverlay.classList.add('hidden');
+    els.countdown.classList.add('hidden');
+    buildStageUI();
+  }
+
+  function buildStageUI() {
+    const n = state.playerCount;
+    const song = game.song;
+    els.hudEmoji.textContent = song.emoji || '🎵';
+    els.hudTitle.textContent = song.title;
+    els.recSpeed.textContent = state.tlSpeed + '배속';
+    els.recFrames.textContent = '0';
+    els.hudTime.textContent = '0:00 / ' + fmtTime(song.duration);
+    els.hudProgressFill.style.width = '0%';
+    els.zoneLabels.style.setProperty('--n', n);
+    els.zoneLabels.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'zone-chip' + (game.demo ? '' : ' dim');
+      d.dataset.p = i;
+      d.style.setProperty('--pc', PLAYER_COLORS[i].hex);
+      d.textContent = PLAYER_COLORS[i].name;
+      els.zoneLabels.appendChild(d);
+    }
+    els.playersBar.style.setProperty('--n', n);
+    els.playersBar.innerHTML = '';
+    els.panels = [];
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'player-panel';
+      d.dataset.p = i;
+      d.style.setProperty('--pc', PLAYER_COLORS[i].hex);
+      d.innerHTML =
+        `<div class="pp-top"><span class="pp-badge">${PLAYER_COLORS[i].name}</span><span class="pp-judge"></span></div>` +
+        `<div class="pp-score">0</div><div class="pp-combo"></div>`;
+      els.playersBar.appendChild(d);
+      els.panels.push({ root: d, score: d.querySelector('.pp-score'), combo: d.querySelector('.pp-combo'), judge: d.querySelector('.pp-judge') });
+    }
+    els.poseTotal.textContent = game.timeline.blocks.length;
+    updatePoseCard(0);
+  }
+
+  function updatePoseCard(idx) {
+    const blocks = game.timeline.blocks;
+    const blk = blocks[idx];
+    if (!blk) return;
+    const pose = DP.poses.POSE_BY_ID[blk.poseId];
+    els.poseCard.style.setProperty('--pose-color', pose.color);
+    els.poseCard.className = 'pose-card pose-' + pose.id;
+    els.poseStick.innerHTML = DP.poses.stickSVG(pose.id);
+    els.poseName.textContent = pose.name;
+    els.poseEmoji.textContent = pose.emoji;
+    els.poseHint.textContent = pose.hint;
+    els.poseCount.textContent = idx + 1;
+    els.poseTimerFill.style.width = '100%';
+    void els.poseCard.offsetWidth;
+    els.poseCard.classList.add('flip-in');
+    const nb = blocks[idx + 1];
+    if (nb) {
+      const np = DP.poses.POSE_BY_ID[nb.poseId];
+      els.nextCard.classList.remove('hidden');
+      els.nextStick.innerHTML = DP.poses.stickSVG(np.poseId);
+      els.nextName.textContent = np.name;
+    } else {
+      els.nextCard.classList.add('hidden');
+    }
+  }
+
+  async function startGame(track) {
+    if (['loading', 'countdown', 'playing', 'paused'].includes(game.phase)) return;
+    game.finishToken = (game.finishToken || 0) + 1; // invalidate any pending timelapse build
+    if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } game.tlUrl = null; }
+    if (game.timelapse) { try { game.timelapse.stop(); } catch (e) { /* ignore */ } game.timelapse = null; }
+    game.song = track;
+    game.demo = false;
+    game.timeline = DP.tracks.buildChoreoTimeline(track);
+    game.players = makePlayers(state.playerCount);
+    game.blockIdx = -1; game.blockFinalized = true;
+    game.t = 0; game.lastT = 0;
+    game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
+    game.detected = { landmarks: [], time: 0 };
+    game.lastDetect = 0; game.lastVideoTime = -1;
+    game.phase = 'loading';
+    ensureEngineInGesture(); // must run inside the click gesture
+    openStageUI();
+    setLoading(true, '카메라를 준비하고 있어요…', 12, '카메라 권한 팝업이 나오면 [허용]을 눌러 주세요!');
+    await nextTick();
+    try {
+      await startCamera();
+    } catch (err) {
+      game.phase = 'error';
+      console.warn('camera failed', err);
+      showLoadingError('😢 카메라를 켤 수 없어요', cameraErrorText(err));
+      return;
+    }
+    if (game.phase !== 'loading') return;
+    setLoading(true, 'AI 댄스 코치를 불러오는 중…', 55, '처음 한 번만 불러오면 금방 준비돼요!');
+    try {
+      await loadLandmarker();
+    } catch (err) {
+      game.phase = 'error';
+      console.warn('landmarker failed', err);
+      showLoadingError('😢 AI 댄스 코치를 불러오지 못했어요', '인터넷 연결을 확인한 뒤 다시 시도해 주세요. 데모 모드로도 체험해 볼 수 있어요!');
+      return;
+    }
+    if (game.phase !== 'loading') return;
+    setLoading(true, '거의 다 됐어요!', 92, '3초 세면 바로 시작해요!');
+    await sleep(220);
+    if (game.phase !== 'loading') return;
+    hideLoading();
+    game.phase = 'countdown';
+    await runCountdown();
+    if (game.phase !== 'countdown') return;
+    beginPlay();
+  }
+
+  async function startDemo() {
+    const track = state.selectedTrack || DP.tracks.TRACKS[0];
+    if (!state.selectedTrack) selectTrack(track);
+    if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } game.tlUrl = null; }
+    game.song = track;
+    game.demo = true;
+    game.timeline = DP.tracks.buildChoreoTimeline(track);
+    game.players = makePlayers(state.playerCount);
+    game.blockIdx = -1; game.blockFinalized = true;
+    game.t = 0; game.lastT = 0;
+    game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
+    game.phase = 'countdown';
+    ensureEngineInGesture();
+    openStageUI();
+    hideLoading();
+    await runCountdown();
+    if (game.phase !== 'countdown') return;
+    beginPlay();
+  }
+
+  function runCountdown() {
+    return new Promise((resolve) => {
+      const el = els.countdown;
+      el.classList.remove('hidden');
+      const steps = ['3', '2', '1', '시작! 🎉'];
+      const show = (k) => {
+        el.textContent = steps[k];
+        el.classList.remove('pop');
+        void el.offsetWidth;
+        el.classList.add('pop');
+        if (k < steps.length - 1) setTimeout(() => show(k + 1), 750);
+        else setTimeout(() => { el.classList.add('hidden'); resolve(); }, 700);
+      };
+      show(0);
+    });
+  }
+
+  function beginPlay() {
+    game.phase = 'playing';
+    game.blockIdx = -1; game.blockFinalized = true;
+    game.t = 0; game.lastT = 0;
+    game.detected = { landmarks: [], time: 0 };
+    game.lastDetect = 0; game.lastVideoTime = -1;
+    game.zoneFlash = []; game.particles = []; game.zoneMatch = [];
+    for (const p of game.players) { p.acc = { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 }; p.liveMatch = false; }
+    const interval = state.tlSpeed === 8 ? 250 : 133;
+    els.recFrames.textContent = '0';
+    game.timelapse = new DP.timelapse.TimelapseRecorder(els.tlCanvas, {
+      intervalMs: interval,
+      onFrame: (n) => { els.recFrames.textContent = String(n); },
+    });
+    game.timelapse.start(drawTimelapseFrame);
+    startMusic(game.song);
+    requestWakeLock();
+    startBlock(0);
+    updateScorePanels();
+  }
+
+  function startBlock(idx) {
+    game.blockIdx = idx;
+    game.blockFinalized = false;
+    for (const p of game.players) resetAcc(p);
+    game.demoPlan = [];
+    if (game.demo) {
+      const rng = DP.tracks.mulberry32((((game.song.seed || 5) * 131 + idx * 7919) >>> 0) || 1);
+      const skills = [0.93, 0.8, 0.72];
+      for (let i = 0; i < state.playerCount; i++) {
+        const r = rng();
+        if (r < skills[i]) game.demoPlan.push({ hit: true, frac: 0.1 + rng() * 0.3, conf: 0.78 + rng() * 0.22 });
+        else game.demoPlan.push({ hit: false, frac: 1, conf: 0 });
+      }
+    }
+    updatePoseCard(idx);
+  }
+
+  function updateZones() {
+    const n = state.playerCount;
+    if (!game.zoneMatch) game.zoneMatch = [];
+    const blk = game.timeline.blocks[game.blockIdx];
+    if (game.demo) {
+      if (blk) {
+        const dur = blk.end - blk.start;
+        for (let i = 0; i < n; i++) {
+          const plan = game.demoPlan[i];
+          const on = !!(plan && plan.hit && game.t >= blk.start + plan.frac * dur);
+          game.zoneMatch[i] = { matched: on, score: on ? plan.conf : 0 };
+        }
+      }
+      return;
+    }
+    const z = assignZones(game.detected.landmarks, n);
+    game.zones = z;
+    const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
+    for (let i = 0; i < n; i++) {
+      const item = z[i];
+      if (!item || !blk) { game.zoneMatch[i] = { matched: false, score: 0 }; continue; }
+      const r = DP.poses.evaluate(blk.poseId, item.lm, aspect);
+      game.zoneMatch[i] = { matched: r.match, score: r.score };
+    }
+    const chips = els.zoneLabels.children;
+    for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('dim', !z[i]);
+  }
+
+  function updateGame(t) {
+    const blocks = game.timeline.blocks;
+    const dur = game.song.duration;
+    if (t > dur) t = dur;
+    let dt = t - game.lastT;
+    if (dt < 0) dt = 0;
+    if (dt > 0.15) dt = 0.15;
+    game.lastT = t;
+    game.t = t;
+
+    while (game.blockIdx + 1 < blocks.length && t >= blocks[game.blockIdx + 1].start - 0.0001) {
+      if (game.blockIdx >= 0 && !game.blockFinalized) finalizeBlock();
+      startBlock(game.blockIdx + 1);
+    }
+    if (!game.blockFinalized && game.blockIdx >= 0) {
+      const blk = blocks[game.blockIdx];
+      for (let i = 0; i < state.playerCount; i++) {
+        const p = game.players[i];
+        const zm = game.zoneMatch[i] || { matched: false, score: 0 };
+        p.liveMatch = !!zm.matched;
+        if (zm.matched) {
+          p.acc.matchedTime += dt;
+          p.acc.streak += dt;
+          if (p.acc.streak > p.acc.bestStreak) p.acc.bestStreak = p.acc.streak;
+          if (zm.score > p.acc.maxConf) p.acc.maxConf = zm.score;
+        } else p.acc.streak = 0;
+        const panel = els.panels[i];
+        if (panel) panel.root.classList.toggle('matching', p.liveMatch);
+      }
+      const frac = Math.min(1, Math.max(0, (t - blk.start) / (blk.end - blk.start)));
+      els.poseTimerFill.style.width = (100 * (1 - frac)).toFixed(1) + '%';
+    }
+    els.hudProgressFill.style.width = Math.min(100, (t / dur) * 100).toFixed(1) + '%';
+    els.hudTime.textContent = fmtTime(Math.min(t, dur)) + ' / ' + fmtTime(dur);
+    if (t >= dur - 0.01) finishGame('complete');
+  }
+
+  function gradeFor(acc, dur) {
+    const needPerfect = Math.min(0.7, Math.max(0.32, dur * 0.36));
+    const needGreat = Math.min(0.36, Math.max(0.17, dur * 0.19));
+    const needGood = 0.12;
+    if (acc.bestStreak >= needPerfect && acc.maxConf >= 0.68) return 'perfect';
+    if (acc.bestStreak >= needGreat) return 'great';
+    if (acc.bestStreak >= needGood || acc.matchedTime >= needGood) return 'good';
+    return 'miss';
+  }
+
+  function finalizeBlock() {
+    if (game.blockFinalized) return;
+    game.blockFinalized = true;
+    const blk = game.timeline.blocks[game.blockIdx];
+    const bdur = blk.end - blk.start;
+    const diffMult = 1 + ((game.song.difficulty || 2) - 1) * 0.15;
+    for (let i = 0; i < state.playerCount; i++) {
+      const p = game.players[i];
+      const grade = gradeFor(p.acc, bdur);
+      const info = GRADE_INFO[grade];
+      p.counts[grade]++;
+      if (grade === 'miss') {
+        p.combo = 0;
+      } else {
+        p.combo++;
+        if (p.combo > p.maxCombo) p.maxCombo = p.combo;
+        const bonus = Math.min(p.combo - 1, 15) * 20;
+        p.score += Math.round(info.base * diffMult) + bonus;
+      }
+      p.lastGrade = grade;
+      p.liveMatch = false;
+      onJudgment(i, grade);
+    }
+    for (const panel of els.panels) if (panel) panel.root.classList.remove('matching');
+    updateScorePanels();
+  }
+
+  function updateScorePanels() {
+    for (let i = 0; i < state.playerCount; i++) {
+      const p = game.players[i];
+      const panel = els.panels[i];
+      if (!panel) continue;
+      panel.score.textContent = fmtNum(p.score);
+      panel.combo.textContent = p.combo > 0 ? `🔥 ${p.combo}콤보` : '';
+    }
+  }
+
+  function onJudgment(i, grade) {
+    const info = GRADE_INFO[grade];
+    const panel = els.panels[i];
+    if (panel) {
+      panel.judge.textContent = info.label;
+      panel.judge.dataset.grade = grade;
+      panel.root.dataset.grade = grade;
+      panel.root.classList.remove('judge-pop');
+      void panel.root.offsetWidth;
+      panel.root.classList.add('judge-pop');
+    }
+    game.zoneFlash[i] = { grade, at: performance.now() };
+    spawnParticles(i, grade);
+    if (grade !== 'miss') playCue(grade);
+  }
+
+  function spawnParticles(i, grade) {
+    if (grade === 'miss') return;
+    const canvas = els.stageCanvas;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    const r = stageRect(cw, ch);
+    const cx = r.dx + (r.dw * (i + 0.5)) / state.playerCount;
+    const cy = r.dy + r.dh * 0.45;
+    const count = grade === 'perfect' ? 34 : grade === 'great' ? 22 : 12;
+    const palette = ['#ffd60a', '#ff5fa2', '#2ec5ff', '#7c5cff', '#4ade80', '#ffffff'];
+    for (let k = 0; k < count; k++) {
+      const ang = Math.random() * Math.PI * 2;
+      const sp = 120 + Math.random() * 260;
+      game.particles.push({
+        x: cx, y: cy, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp - 120,
+        life: 0, max: 0.7 + Math.random() * 0.5, size: 4 + Math.random() * 5,
+        color: palette[Math.floor(Math.random() * palette.length)],
+        rot: Math.random() * 6, vr: (Math.random() - 0.5) * 12,
+      });
+    }
+  }
+
+  function togglePause(p) {
+    if (p) {
+      if (game.phase !== 'playing') return;
+      game.phase = 'paused';
+      pauseMusic();
+      if (game.timelapse) game.timelapse.pause();
+      els.pauseOverlay.classList.remove('hidden');
+      els.btnSwitchCam.classList.toggle('hidden', game.demo);
+    } else {
+      if (game.phase !== 'paused') return;
+      els.pauseOverlay.classList.add('hidden');
+      game.phase = 'playing';
+      game.lastT = musicTime();
+      resumeMusic();
+      if (game.timelapse) game.timelapse.resume();
+    }
+  }
+
+  async function switchCameraInGame() {
+    if (game.demo) return;
+    const prev = state.facing;
+    state.facing = state.facing === 'user' ? 'environment' : 'user';
+    els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
+    try {
+      els.loadingOverlay.classList.remove('hidden');
+      els.loadingCard.classList.remove('error');
+      els.loadingSpinner.style.display = '';
+      els.loadingActions.classList.add('hidden');
+      els.loadingText.textContent = '카메라를 바꾸는 중…';
+      els.loadingSub.textContent = '';
+      await startCamera();
+      hideLoading();
+    } catch (e) {
+      state.facing = prev;
+      els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
+      try { await startCamera(); } catch (e2) { /* ignore */ }
+      hideLoading();
+    }
+  }
+
+  function quitToHome() {
+    game.finishToken = (game.finishToken || 0) + 1; // invalidate any pending timelapse build
+    if (game.timelapse) { try { game.timelapse.stop(); } catch (e) { /* ignore */ } }
+    stopMusic();
+    releaseWakeLock();
+    stopCamera();
+    els.pauseOverlay.classList.add('hidden');
+    els.loadingOverlay.classList.add('hidden');
+    els.countdown.classList.add('hidden');
+    game.phase = 'idle';
+    showScreen('home');
+  }
+  function goHome() {
+    if (game.phase === 'playing') return; // use pause -> quit while playing
+    quitToHome();
+  }
+
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) game.wakeLock = await navigator.wakeLock.request('screen');
+    } catch (e) { /* ignore */ }
+  }
+  function releaseWakeLock() {
+    try { if (game.wakeLock) game.wakeLock.release(); } catch (e) { /* ignore */ }
+    game.wakeLock = null;
+  }
+
+  async function finishGame(reason) {
+    if (game.phase !== 'playing' && game.phase !== 'paused') return;
+    if (game.phase === 'playing' && !game.blockFinalized) finalizeBlock();
+    const token = (game.finishToken = (game.finishToken || 0) + 1);
+    game.phase = 'finishing';
+    els.pauseOverlay.classList.add('hidden');
+    stopMusic();
+    releaseWakeLock();
+    const tl = game.timelapse;
+    let frameCount = 0;
+    if (tl) frameCount = tl.stop();
+    stopCamera();
+    const stamp = timestampForName(new Date());
+    showResult(reason, frameCount);
+    if (!tl || frameCount === 0) {
+      els.tlStatus.textContent = '녹화된 장면이 없어서 타임랩스를 만들지 못했어요.';
+      if (token === game.finishToken) game.phase = 'result';
+      return;
+    }
+    els.tlProgressWrap.classList.remove('hidden');
+    els.tlProgressFill.style.width = '0%';
+    els.tlStatus.textContent = `타임랩스 영상을 만드는 중… (${frameCount}컷)`;
+    const meta = await tl.buildVideo({
+      fps: 30,
+      onProgress: (p) => { if (token === game.finishToken) els.tlProgressFill.style.width = (p * 100).toFixed(0) + '%'; },
+    });
+    if (token !== game.finishToken || state.screen !== 'result') return; // user left or restarted
+    if (meta && meta.blob && meta.blob.size > 0) {
+      if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } }
+      game.tlUrl = URL.createObjectURL(meta.blob);
+      game.tlFilename = `dance-timelapse-${stamp}.webm`;
+      els.tlVideo.src = game.tlUrl;
+      fixWebmDuration(els.tlVideo);
+      els.tlPlaceholder.classList.add('hidden');
+      els.btnDownload.href = game.tlUrl;
+      els.btnDownload.download = game.tlFilename;
+      els.btnDownload.classList.remove('disabled');
+      els.btnDownload.setAttribute('aria-disabled', 'false');
+      const secs = (frameCount / 30).toFixed(1);
+      const mb = (meta.blob.size / (1024 * 1024)).toFixed(1);
+      els.tlStatus.textContent = `✅ 타임랩스 완성! ${secs}초 영상 · ${mb}MB · ${state.tlSpeed}배속 (${frameCount}컷)`;
+      els.tlProgressWrap.classList.add('hidden');
+    } else {
+      els.tlProgressWrap.classList.add('hidden');
+      els.tlStatus.textContent = '😢 이 브라우저에서는 타임랩스 영상을 만들 수 없어요. (Chrome 최신 버전을 사용해 주세요)';
+    }
+    game.phase = 'result';
+  }
+
+  // MediaRecorder WebM has no duration in its header; nudge Chrome to scan it
+  // so the preview shows a real length and can loop.
+  function fixWebmDuration(v) {
+    try {
+      const trySeek = () => {
+        if (isFinite(v.duration) && v.duration > 0) return;
+        const onDc = () => {
+          if (isFinite(v.duration) && v.duration > 0) {
+            v.removeEventListener('durationchange', onDc);
+            setTimeout(() => { try { v.currentTime = 0; } catch (e) { /* ignore */ } }, 30);
+          }
+        };
+        v.addEventListener('durationchange', onDc);
+        try { v.currentTime = 1e7; } catch (e) { /* ignore */ }
+        setTimeout(() => { try { if (v.currentTime > 1e6) v.currentTime = 0; } catch (e) { /* ignore */ } }, 1500);
+      };
+      if (v.readyState >= 1) setTimeout(trySeek, 50);
+      else v.addEventListener('loadedmetadata', trySeek, { once: true });
+    } catch (e) { /* ignore */ }
+  }
+
+  function praiseWord(rank) {
+    return rank === 0 ? '1등! 🎉' : rank === 1 ? '2등! 👏' : '3등! 💪';
+  }
+
+  function showResult(reason, frameCount) {
+    showScreen('result');
+    const song = game.song;
+    els.resultTitle.textContent = reason === 'complete' ? '🎉 춤 완료! 멋졌어요!' : '🎉 오늘의 춤 기록!';
+    els.resultSong.textContent = `${song.emoji || '🎵'} ${song.title} · ${fmtTime(song.duration)} · 타임랩스 ${state.tlSpeed}배속`;
+    const ranked = game.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score || a.i - b.i);
+    const medals = ['🥇', '🥈', '🥉'];
+    els.podium.innerHTML = '';
+    ranked.forEach(({ p, i }, rank) => {
+      const c = p.counts;
+      const row = document.createElement('div');
+      row.className = 'rank-row' + (rank === 0 ? ' first' : '');
+      row.dataset.p = i;
+      row.style.setProperty('--pc', PLAYER_COLORS[i].hex);
+      row.innerHTML =
+        `<div class="rank-medal">${state.playerCount === 1 ? '🌟' : (medals[rank] || '🎖️')}</div>` +
+        `<div class="rank-main"><div class="rank-name"><span class="rank-badge">${PLAYER_COLORS[i].name}</span>${state.playerCount === 1 ? '오늘의 주인공!' : praiseWord(rank)}</div>` +
+        `<div class="rank-stats"><span>💖 PERFECT ${c.perfect}</span><span>✨ GREAT ${c.great}</span><span>👍 GOOD ${c.good}</span><span>💪 아쉬움 ${c.miss}</span><span>🔥 최고 ${p.maxCombo}콤보</span></div></div>` +
+        `<div class="rank-score">${fmtNum(p.score)}<small>점</small></div>`;
+      els.podium.appendChild(row);
+    });
+    const total = Math.max(1, game.timeline.blocks.length);
+    const best = ranked[0].p;
+    const ratio = (best.counts.perfect + best.counts.great * 0.7 + best.counts.good * 0.4) / total;
+    els.resultPraise.textContent =
+      ratio >= 0.8 ? '춤신춤왕! 🏆 온몸이 음악이에요!' :
+      ratio >= 0.6 ? '완전 멋져요! 🌟 박자 감각 최고!' :
+      ratio >= 0.35 ? '신나게 잘 춤췄어요! 🎉' : '다음엔 더 잘할 수 있어요! 💪';
+
+    try { els.tlVideo.pause(); } catch (e) { /* ignore */ }
+    els.tlVideo.removeAttribute('src');
+    try { els.tlVideo.load(); } catch (e) { /* ignore */ }
+    els.tlPlaceholder.classList.remove('hidden');
+    els.btnDownload.classList.add('disabled');
+    els.btnDownload.setAttribute('aria-disabled', 'true');
+    els.btnDownload.href = '#';
+    els.btnDownload.download = 'dance-timelapse.webm';
+    els.tlStatus.textContent = '타임랩스 영상을 만드는 중…';
+    els.tlProgressWrap.classList.add('hidden');
+    if (els.resultScroll) els.resultScroll.scrollTop = 0;
+  }
+
+  // -------------------------------------------------------------- stage draw
+  function stageRect(cw, ch) {
+    const hasVideo = !game.demo && video.readyState >= 2 && video.videoWidth > 0;
+    const aspect = hasVideo ? video.videoWidth / video.videoHeight : 16 / 9;
+    let dw = cw, dh = cw / aspect;
+    if (dh > ch) { dh = ch; dw = ch * aspect; }
+    return { dx: (cw - dw) / 2, dy: (ch - dh) / 2, dw, dh, hasVideo };
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, w, h, r); return; }
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawSkeleton(ctx, lm, r, color, weight) {
+    const X = (k) => r.dx + (1 - lm[k].x) * r.dw;
+    const Y = (k) => r.dy + lm[k].y * r.dh;
+    ctx.save();
+    ctx.strokeStyle = color; ctx.fillStyle = color;
+    ctx.lineWidth = weight || 4;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = color; ctx.shadowBlur = 10;
+    ctx.beginPath();
+    for (const [a, b] of POSE_CONN) { ctx.moveTo(X(a), Y(a)); ctx.lineTo(X(b), Y(b)); }
+    ctx.stroke();
+    const joints = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+    for (const j of joints) {
+      ctx.beginPath();
+      ctx.arc(X(j), Y(j), j === 15 || j === 16 ? 5.6 : 3.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPartyBackdrop(ctx, w, h, ts, showText) {
+    const t = ts / 1000;
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#3a1c8a'); g.addColorStop(0.35, '#7b2fd0'); g.addColorStop(0.65, '#d83aa8'); g.addColorStop(1, '#ff8a3d');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    const blobs = [['#ff5fa2', 0.25, 0.3, 0.34], ['#2ec5ff', 0.75, 0.35, 0.32], ['#ffd60a', 0.5, 0.75, 0.3]];
+    blobs.forEach(([c, bx, by, br], i) => {
+      const x = w * (bx + Math.sin(t * 0.7 + i * 2) * 0.08);
+      const y = h * (by + Math.cos(t * 0.9 + i) * 0.06);
+      const rg = ctx.createRadialGradient(x, y, 0, x, y, Math.min(w, h) * br);
+      rg.addColorStop(0, c + 'cc'); rg.addColorStop(1, c + '00');
+      ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+    });
+    const n = 26;
+    const s = Math.max(3, Math.min(w, h) * 0.014);
+    for (let i = 0; i < n; i++) {
+      const seed = i * 137.5;
+      const x = ((Math.sin(seed) * 0.5 + 0.5) * w + t * (40 + (i % 5) * 20)) % w;
+      const y = ((Math.cos(seed * 1.3) * 0.5 + 0.5) * h + t * (30 + (i % 3) * 22)) % h;
+      ctx.fillStyle = ['#ffd60a', '#ff5fa2', '#2ec5ff', '#ffffff'][i % 4];
+      ctx.globalAlpha = 0.75;
+      ctx.fillRect(x, y, s, s * (i % 2 ? 1 : 2));
+    }
+    ctx.globalAlpha = 1;
+    if (showText) {
+      ctx.save();
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      const m = Math.min(w, h);
+      ctx.font = `700 ${Math.round(Math.max(13, m * 0.024))}px "Noto Sans KR", sans-serif`;
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8;
+      ctx.fillText('🎮 데모 모드 · 카메라 없이 체험 중', 14, Math.min(h * 0.1, 76) + 16);
+      ctx.restore();
+    }
+  }
+
+  function drawDemoZones(ctx, r, ts) {
+    const blk = game.timeline && game.timeline.blocks[game.blockIdx];
+    if (!blk) return;
+    const emoji = DP.poses.POSE_BY_ID[blk.poseId].emoji;
+    for (let i = 0; i < state.playerCount; i++) {
+      const cx = r.dx + (r.dw * (i + 0.5)) / state.playerCount;
+      const cy = r.dy + r.dh * 0.56;
+      const rad = Math.min(r.dw / state.playerCount, r.dh) * 0.28;
+      const pulse = 1 + Math.sin(ts / 180 + i) * 0.06;
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(10, rad * pulse));
+      g.addColorStop(0, PLAYER_COLORS[i].hex + 'aa'); g.addColorStop(1, PLAYER_COLORS[i].hex + '00');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(10, rad * pulse), 0, Math.PI * 2); ctx.fill();
+      ctx.font = `${Math.round(rad * 0.9)}px sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(emoji, cx, cy);
+      ctx.restore();
+    }
+  }
+
+  function drawParticles(ctx, ts) {
+    if (!game.particles.length) return;
+    const dt = Math.min(0.05, Math.max(0, (ts - (game._lastParticleTs || ts)) / 1000));
+    game._lastParticleTs = ts;
+    const arr = game.particles;
+    for (let k = arr.length - 1; k >= 0; k--) {
+      const p = arr[k];
+      p.life += dt;
+      if (p.life >= p.max) { arr.splice(k, 1); continue; }
+      p.vy += 520 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt; p.rot += p.vr * dt;
+      const a = 1 - p.life / p.max;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.translate(p.x, p.y); ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-p.size / 2, -p.size / 2, p.size, p.size * 0.6);
+      ctx.restore();
+    }
+  }
+
+  function renderStage(ts) {
+    const canvas = els.stageCanvas;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (!cw || !ch) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.fillStyle = '#140a2e';
+    ctx.fillRect(0, 0, cw, ch);
+    const r = stageRect(cw, ch);
+    if (r.hasVideo) {
+      ctx.save();
+      ctx.translate(cw, 0); ctx.scale(-1, 1);
+      ctx.drawImage(video, r.dx, r.dy, r.dw, r.dh);
+      ctx.restore();
+    } else {
+      drawPartyBackdrop(ctx, cw, ch, ts, true);
+    }
+    const n = state.playerCount;
+    if (n > 1) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 2; ctx.setLineDash([10, 10]);
+      for (let i = 1; i < n; i++) {
+        const x = r.dx + (r.dw * i) / n;
+        ctx.beginPath(); ctx.moveTo(x, r.dy); ctx.lineTo(x, r.dy + r.dh); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    for (let i = 0; i < n; i++) {
+      const p = game.players[i];
+      if (p && p.liveMatch && game.phase === 'playing') {
+        const pulse = 0.55 + 0.35 * Math.sin(ts / 110);
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = PLAYER_COLORS[i].hex;
+        ctx.lineWidth = 5;
+        ctx.shadowColor = PLAYER_COLORS[i].hex; ctx.shadowBlur = 26;
+        const zx = r.dx + (r.dw * i) / n;
+        roundRect(ctx, zx + 4, r.dy + 4, r.dw / n - 8, r.dh - 8, 18);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+    if (!game.demo) {
+      const zones = game.zones || [];
+      const assigned = new Set();
+      for (let i = 0; i < zones.length; i++) {
+        if (!zones[i]) continue;
+        assigned.add(zones[i].lm);
+        drawSkeleton(ctx, zones[i].lm, r, PLAYER_COLORS[i].hex, 4.2);
+      }
+      const lmList = game.detected.landmarks || [];
+      for (const lm of lmList) {
+        if (!assigned.has(lm)) drawSkeleton(ctx, lm, r, 'rgba(255,255,255,0.45)', 2.4);
+      }
+    } else {
+      drawDemoZones(ctx, r, ts);
+    }
+    // judgment stamp text near each zone
+    const now = performance.now();
+    for (let i = 0; i < n; i++) {
+      const f = game.zoneFlash[i];
+      if (!f) continue;
+      const age = now - f.at;
+      if (age > 850) continue;
+      const info = GRADE_INFO[f.grade];
+      const cx = r.dx + (r.dw * (i + 0.5)) / n;
+      const cy = r.dy + r.dh * 0.3;
+      const prog = age / 850;
+      const scale = prog < 0.2 ? 0.6 + (prog / 0.2) * 0.6 : 1.1 - prog * 0.15;
+      ctx.save();
+      ctx.globalAlpha = prog > 0.7 ? 1 - (prog - 0.7) / 0.3 : 1;
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      ctx.font = `700 ${Math.round(Math.min(58, Math.max(26, cw / 12)))}px "Jua", "Noto Sans KR", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(20,8,45,0.85)'; ctx.lineJoin = 'round';
+      ctx.strokeText(info.label, 0, 0);
+      ctx.fillStyle = info.color;
+      ctx.fillText(info.label, 0, 0);
+      ctx.restore();
+    }
+    drawParticles(ctx, ts);
+  }
+
+  // ------------------------------------------------------------ time-lapse
+  function drawTimelapseFrame(ctx, w, h) {
+    const song = game.song;
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!game.demo && video.readyState >= 2 && vw && vh) {
+      const s = Math.max(w / vw, h / vh);
+      const dw = vw * s, dh = vh * s;
+      const dx = (w - dw) / 2, dy = (h - dh) / 2;
+      ctx.save();
+      ctx.translate(w, 0); ctx.scale(-1, 1);
+      ctx.drawImage(video, dx, dy, dw, dh);
+      ctx.restore();
+    } else {
+      drawPartyBackdrop(ctx, w, h, performance.now(), false);
+    }
+    const t = Math.min(game.t, song.duration);
+    // top progress bar
+    const pr = Math.max(0, Math.min(1, t / song.duration));
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(0, 0, w, 6);
+    ctx.fillStyle = '#ffd60a';
+    ctx.fillRect(0, 0, w * pr, 6);
+    // bottom gradient + watermark
+    const grad = ctx.createLinearGradient(0, h - 70, 0, h);
+    grad.addColorStop(0, 'rgba(20,8,45,0)');
+    grad.addColorStop(1, 'rgba(20,8,45,0.8)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, h - 70, w, 70);
+    ctx.save();
+    ctx.textBaseline = 'alphabetic';
+    ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6;
+    ctx.font = 'bold 24px "Jua", "Noto Sans KR", sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(`${song.emoji || '🎵'} ${song.title}`, 16, h - 32);
+    ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText(`${fmtDate(new Date())} · 타임랩스 ${state.tlSpeed}배속 · ${state.playerCount}명`, 16, h - 11);
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 16px "Noto Sans KR", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(`${fmtTime(t)} / ${fmtTime(song.duration)}`, w - 16, 32);
+    if (game.demo) {
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 13px "Noto Sans KR", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillText('DEMO', 16, 32);
+    }
+    ctx.restore();
+    // little score ticker
+    if (game.players && game.players.length) {
+      ctx.save();
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 15px "Noto Sans KR", sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      let txt = game.players.map((p) => `${PLAYER_COLORS[p.idx].name} ${fmtNum(p.score)}`).join('  ·  ');
+      ctx.fillText(txt, w - 16, 56);
+      ctx.restore();
+    }
+  }
+
+  // ------------------------------------------------------------------ loop
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    if (state.screen !== 'stage') return;
+    if (game.phase === 'playing') {
+      runDetection();
+      updateZones();
+      const t = musicTime();
+      updateGame(t);
+      if (state.screen !== 'stage' || game.phase !== 'playing') { renderStage(ts); return; }
+    } else if (game.phase === 'countdown' || game.phase === 'loading') {
+      runDetection();
+    }
+    renderStage(ts);
+  }
+
+  // ------------------------------------------------------------------ init
+  function init() {
+    cacheEls();
+    video = els.camVideo;
+    initHome();
+    renderTracks();
+    requestAnimationFrame(loop);
+  }
+
+  window.DanceParty = {
+    state, game,
+    get tracks() { return DP.tracks.TRACKS; },
+    get landmarker() { return landmarker; },
+    startGame, startDemo, finishGame, goHome, selectTrack,
+    assignZones,
+    debug: {
+      finish: () => finishGame('early'),
+      beginPlay,
+      musicTime,
+      setScreen: showScreen,
+    },
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

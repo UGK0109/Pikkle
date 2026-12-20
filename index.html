@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#ff7ac8" />
+  <meta name="description" content="1~3명이 함께 카메라 앞에서 춤추는 모션 인식 댄스 파티 게임. 오리지널 댄스곡 27곡, 타임랩스 영상 저장 지원!" />
+  <title>💃 댄스 파티! - 모션 댄스 게임</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%83%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script>
+    window.__pageErrors = [];
+    window.addEventListener('error', function (e) {
+      window.__pageErrors.push(String((e && e.message) || 'error') + ' @' + ((e && e.filename) || '') + ':' + ((e && e.lineno) || ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      window.__pageErrors.push('promise: ' + String((e && e.reason && e.reason.message) || (e && e.reason) || ''));
+    });
+  </script>
+</head>
+<body>
+  <div id="app">
+    <!-- ============================== HOME ============================== -->
+    <section id="screen-home" class="screen active">
+      <div class="home-bg" aria-hidden="true">
+        <span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span><span class="blob b4"></span>
+        <span class="float-e e1">🎵</span><span class="float-e e2">⭐</span><span class="float-e e3">💖</span>
+        <span class="float-e e4">🎤</span><span class="float-e e5">🪩</span><span class="float-e e6">🕺</span>
+      </div>
+
+      <div class="home-scroll">
+        <header class="hero">
+          <h1 class="logo"><span class="logo-dance">💃</span> 댄스 파티!</h1>
+          <p class="tagline">카메라 앞에서 온몸으로 추는 신나는 모션 댄스 게임 ✨</p>
+          <div class="hero-chips">
+            <span class="hero-chip">👥 1~3명</span>
+            <span class="hero-chip">🎵 오리지널 27곡</span>
+            <span class="hero-chip">🎞️ 타임랩스 녹화</span>
+          </div>
+        </header>
+
+        <section class="card setup-card">
+          <div class="setup-label">👥 몇 명이서 춤출까요?</div>
+          <div class="seg player-seg" id="player-select" role="group" aria-label="인원 선택">
+            <button type="button" class="seg-btn p1 active" data-players="1"><span class="seg-emoji">🕺</span><b>1P</b><small>혼자 신나게</small></button>
+            <button type="button" class="seg-btn p2" data-players="2"><span class="seg-emoji">👯</span><b>2P</b><small>둘이서</small></button>
+            <button type="button" class="seg-btn p3" data-players="3"><span class="seg-emoji">🎉</span><b>3P</b><small>셋이서</small></button>
+          </div>
+          <p class="setup-note" id="player-note">화면이 1P 구역(하늘색)으로 나뉘어요. 카메라 앞에 서면 AI가 춤을 봐요!</p>
+
+          <div class="setup-row">
+            <button class="chip-btn" id="btn-camera" type="button">📷 카메라: <b id="camera-label">전면</b> <span class="chip-swap">↺ 바꾸기</span></button>
+            <div class="speed-wrap">
+              <span class="setup-label small">⏩ 타임랩스 배속</span>
+              <div class="seg small" id="speed-select" role="group" aria-label="타임랩스 배속">
+                <button type="button" data-speed="4" class="active">4배속</button>
+                <button type="button" data-speed="8">8배속</button>
+              </div>
+            </div>
+          </div>
+          <p class="setup-note tip">💡 폰 화면을 TV로 미러링하면 온 가족이 크게 볼 수 있어요! 가로·세로 화면 모두 예쁘게 나와요.</p>
+        </section>
+
+        <section class="songs-section">
+          <div class="songs-head">
+            <h2>🎵 노래 고르기 <small id="song-count"></small></h2>
+            <div class="filters" id="diff-filter">
+              <button type="button" data-diff="0" class="active">전체</button>
+              <button type="button" data-diff="1">★ 쉬움</button>
+              <button type="button" data-diff="2">★★ 보통</button>
+              <button type="button" data-diff="3">★★★ 도전</button>
+            </div>
+          </div>
+          <div class="track-grid" id="track-grid">
+            <label class="track-card custom-card" id="custom-card">
+              <input type="file" id="custom-file" accept="audio/*" hidden />
+              <span class="tc-emoji">📱</span>
+              <span class="tc-info">
+                <span class="tc-title">내 노래로 춤추기</span>
+                <span class="tc-meta" id="custom-meta">폰에 있는 MP3를 골라 주세요</span>
+              </span>
+              <span class="tc-tag">내 노래</span>
+              <span class="tc-check">✓</span>
+            </label>
+          </div>
+        </section>
+
+        <p class="privacy-note">🔒 카메라 영상은 이 기기 안에서만 처리돼요. 서버로 보내지 않아요.<br />모든 노래는 이 게임을 위해 직접 만든 오리지널 음악이에요!</p>
+      </div>
+
+      <footer class="home-cta">
+        <div class="selection-info" id="selection-info">🎵 노래를 골라 주세요!</div>
+        <button class="big-btn start-btn" id="btn-start" type="button" disabled>▶ 시작!</button>
+      </footer>
+    </section>
+
+    <!-- ============================== STAGE ============================== -->
+    <section id="screen-stage" class="screen">
+      <div class="stage-wrap">
+        <canvas id="stage-canvas" aria-label="춤추는 모습"></canvas>
+        <video id="cam-video" playsinline muted autoplay></video>
+        <canvas id="tl-canvas" width="640" height="360" aria-hidden="true"></canvas>
+
+        <div class="zone-labels" id="zone-labels"></div>
+
+        <div class="hud-top">
+          <div class="hud-song"><span id="hud-emoji">🎵</span><span id="hud-title">노래 제목</span></div>
+          <div class="hud-progress"><div id="hud-progress-fill"></div></div>
+          <div class="hud-right">
+            <div class="rec-pill"><span class="rec-dot"></span>REC <b id="rec-speed">4배속</b> · <b id="rec-frames">0</b>컷</div>
+            <div class="hud-time" id="hud-time">0:00 / 0:00</div>
+            <button class="icon-btn" id="btn-pause" type="button" aria-label="일시정지">⏸</button>
+          </div>
+        </div>
+
+        <div class="pose-overlay">
+          <div class="pose-card" id="pose-card">
+            <div class="pose-head">
+              <span class="pose-index"><b id="pose-count">1</b>/<span id="pose-total">20</span></span>
+              <span class="pose-hint" id="pose-hint">…</span>
+            </div>
+            <div class="pose-main">
+              <div class="pose-stick" id="pose-stick"></div>
+              <div class="pose-title-wrap">
+                <div class="pose-emoji" id="pose-emoji">🙌</div>
+                <div class="pose-name" id="pose-name">양손 만세</div>
+              </div>
+            </div>
+            <div class="pose-timer"><div class="pose-timer-fill" id="pose-timer-fill"></div></div>
+          </div>
+          <div class="next-card" id="next-card">
+            <div class="next-label">다음 동작 ➡️</div>
+            <div class="next-body">
+              <div class="next-stick" id="next-stick"></div>
+              <span class="next-name" id="next-name">…</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="players-bar" id="players-bar"></div>
+
+        <div class="countdown hidden" id="countdown">3</div>
+
+        <div class="overlay hidden" id="pause-overlay">
+          <div class="overlay-card">
+            <h2>⏸ 잠깐 쉬는 시간!</h2>
+            <div class="overlay-btns">
+              <button class="big-btn" id="btn-resume" type="button">▶ 계속하기</button>
+              <button class="big-btn alt" id="btn-switch-cam" type="button">📷 카메라 바꾸기</button>
+              <button class="big-btn alt" id="btn-finish" type="button">🏁 여기서 끝내기</button>
+              <button class="big-btn ghost" id="btn-quit" type="button">🏠 그만두기</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay" id="loading-overlay">
+          <div class="overlay-card loading-card">
+            <div class="loading-spinner" id="loading-spinner"></div>
+            <h2 id="loading-text">준비 중…</h2>
+            <div class="loading-bar"><div id="loading-bar-fill"></div></div>
+            <p class="loading-sub" id="loading-sub">카메라 권한을 허용해 주세요!</p>
+            <div class="overlay-btns hidden" id="loading-actions">
+              <button class="big-btn" id="btn-loading-retry" type="button">🔄 다시 시도</button>
+              <button class="big-btn alt" id="btn-loading-demo" type="button">🎮 카메라 없이 데모로 보기</button>
+              <button class="big-btn ghost" id="btn-loading-home" type="button">🏠 홈으로</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== RESULT ============================== -->
+    <section id="screen-result" class="screen">
+      <div class="result-scroll">
+        <header class="result-head">
+          <h1 class="result-title" id="result-title">🎉 멋졌어요!</h1>
+          <div class="result-song" id="result-song"></div>
+          <div class="result-praise" id="result-praise"></div>
+        </header>
+
+        <section class="card podium-card">
+          <h2>🏆 오늘의 순위</h2>
+          <div id="podium" class="podium"></div>
+        </section>
+
+        <section class="card tl-card">
+          <h2>🎞️ 타임랩스 영상</h2>
+          <div class="tl-video-wrap">
+            <video id="tl-video" controls loop muted playsinline></video>
+            <div class="tl-placeholder" id="tl-placeholder">🎬</div>
+          </div>
+          <div class="tl-status" id="tl-status">타임랩스 영상을 만드는 중…</div>
+          <div class="tl-progress hidden" id="tl-progress-wrap"><div class="tl-progress-bar"><div id="tl-progress-fill"></div></div></div>
+          <div class="result-actions">
+            <a class="big-btn dl-btn disabled" id="btn-download" download="dance-timelapse.webm" href="#" aria-disabled="true">⬇️ 타임랩스 저장</a>
+            <button class="big-btn alt" id="btn-retry" type="button">🔁 같은 노래 다시</button>
+            <button class="big-btn ghost" id="btn-home" type="button">🏠 홈으로</button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </div>
+
+  <script src="./js/poses.js"></script>
+  <script src="./js/tracks.js"></script>
+  <script src="./js/timelapse.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
