@@ -70,13 +70,13 @@
     kpop: ['#ff6fb5', '#8a7bff'],
   };
 
-  // Every built-in track is extended to at least 65 seconds (1분 5초 이상) and kept
-  // within 65~85 seconds by choosing a whole number of bars. The offline pre-render
+  // Every built-in track is a full ~2 minute song: at least 115 seconds and kept
+  // within 115~135 seconds by choosing a whole number of bars. The offline pre-render
   // buffer is sized from this exact `duration`, so the two always match.
-  const MIN_TRACK_SEC = 65;
-  const MAX_TRACK_SEC = 85;
+  const MIN_TRACK_SEC = 115;
+  const MAX_TRACK_SEC = 135;
   const TRACKS = RAW_TRACKS.map((t, i) => {
-    const wanted = Math.min(MAX_TRACK_SEC, Math.max(MIN_TRACK_SEC, t.target * 1.45));
+    const wanted = Math.min(MAX_TRACK_SEC, Math.max(MIN_TRACK_SEC, 120 + (t.seed % 9)));
     let bars = Math.max(8, Math.round((wanted * t.bpm) / 240));
     let duration = (bars * 240) / t.bpm;
     while (duration < MIN_TRACK_SEC) { bars++; duration = (bars * 240) / t.bpm; }
@@ -170,29 +170,41 @@
     [0, 2, 4, 6, 8, 9, 10, 12, 14],
   ];
 
+  // Full-song structure (~2 minutes):
+  //   intro → verse1 → prechorus → chorus1 → break(bridge) → verse2 → chorus2 → outro
+  // Extra bars (faster songs need more bars for the same ~2 minutes) are shared
+  // between the verses and choruses so every section stays balanced.
   function buildSections(n) {
-    const s = new Array(n).fill('verse');
-    s[0] = 'intro';
-    if (n >= 4) s[1] = 'intro';
-    s[n - 1] = 'outro';
-    let i = n >= 4 ? 2 : 1;
-    // Longer songs (65~85s) cycle verse/chorus twice, then a build into the final choruses.
-    const plan = [['verse', 4], ['chorus', 8], ['verse', 4], ['chorus', 8], ['build', 2], ['chorus', 8], ['verse', 4], ['chorus', 8]];
-    let p = 0;
-    while (i < n - 1) {
-      let kind = plan[Math.min(p, plan.length - 1)][0];
-      const len = plan[Math.min(p, plan.length - 1)][1];
-      if (p >= plan.length) kind = 'chorus';
-      const left = n - 1 - i;
-      if (left < len) {
-        const fill = left >= 2 && p === 0 ? 'verse' : 'chorus';
-        for (let k = i; k < n - 1; k++) s[k] = fill;
-        break;
-      }
-      for (let k = 0; k < len; k++) s[i + k] = kind;
-      i += len;
-      p++;
+    const base = { intro: 2, verse1: 8, prechorus: 4, chorus1: 8, break: 4, verse2: 8, chorus2: 8, outro: 2 };
+    const baseSum = 44;
+    const s = [];
+    const push = (k, c) => { for (let i = 0; i < c; i++) s.push(k); };
+    if (n < baseSum) {
+      // compact fallback for very short timelines
+      const plan = [['intro', 1], ['verse', 2], ['prechorus', 1], ['chorus', 2], ['break', 1], ['verse', 2], ['chorus', 2], ['outro', 1]];
+      for (const [k, c] of plan) push(k, c);
+      let extra = n - s.length;
+      let idx = 0;
+      while (extra > 0) { s.splice(s.length - 1, 0, 'chorus'); extra--; idx++; if (idx > 64) break; }
+      while (s.length > n) s.pop();
+      return s;
     }
+    const extra = n - baseSum;
+    const w = [['verse1', 0.20], ['prechorus', 0.10], ['chorus1', 0.25], ['verse2', 0.20], ['chorus2', 0.25]];
+    const add = {};
+    let rem = extra;
+    for (const [k, f] of w) { add[k] = Math.floor(extra * f); rem -= add[k]; }
+    add.chorus2 += rem;
+    push('intro', base.intro);
+    push('verse', base.verse1 + add.verse1);
+    push('prechorus', base.prechorus + add.prechorus);
+    push('chorus', base.chorus1 + add.chorus1);
+    push('break', base.break);
+    push('verse', base.verse2 + add.verse2);
+    push('chorus', base.chorus2 + add.chorus2);
+    push('outro', base.outro);
+    while (s.length < n) s.push('chorus');
+    if (s.length > n) s.length = n;
     return s;
   }
 
@@ -269,18 +281,20 @@
       let end = b;
       while (end < bars && sections[end] === sec) end++;
       const len = end - b;
-      if (sec === 'verse' || sec === 'chorus') {
-        const isChorus = sec === 'chorus';
+      if (sec === 'verse' || sec === 'chorus' || sec === 'prechorus') {
+        const isChorus = sec === 'chorus', isPre = sec === 'prechorus';
         const motifLen = Math.min(len, 4);
         const motif = [];
-        const state = { cur: isChorus ? 5 : 4 };
+        const state = { cur: isChorus ? 5 : isPre ? 5 : 4 };
         const pool = isChorus ? RHYTHMS_CHORUS : RHYTHMS_VERSE;
         for (let k = 0; k < motifLen; k++) {
           const rhythm = pool[Math.floor(rng() * pool.length)];
           const chordDeg = prog[(b + k) % prog.length];
           const opts = isChorus
             ? { lo: 2, hi: 9, maxLen: 2, restProb: 0.02, chordProb: 0.64, vel: 0.95, lastLen: 3 }
-            : { lo: 1, hi: 7, maxLen: 2, restProb: 0.1, chordProb: 0.6, vel: 0.78, lastLen: 2 };
+            : isPre
+              ? { lo: 3, hi: 8, maxLen: 2, restProb: 0.06, chordProb: 0.62, vel: 0.86, lastLen: 3 }
+              : { lo: 1, hi: 7, maxLen: 2, restProb: 0.1, chordProb: 0.6, vel: 0.78, lastLen: 2 };
           motif.push(genBarNotes(rng, rhythm, chordDeg, state, opts));
         }
         for (let k = 0; k < len; k++) {
@@ -300,24 +314,32 @@
       const sec = sections[bar];
       const deg = prog[bar % prog.length];
       const start = bar * 16;
-      const isIntro = sec === 'intro', isChorus = sec === 'chorus', isBuild = sec === 'build', isOutro = sec === 'outro';
+      const isIntro = sec === 'intro', isChorus = sec === 'chorus', isPre = sec === 'prechorus', isBreak = sec === 'break', isOutro = sec === 'outro';
       const isFirstChorusBar = isChorus && (bar === 0 || sections[bar - 1] !== 'chorus');
+      const isFirstBreakBar = isBreak && (bar === 0 || sections[bar - 1] !== 'break');
+      const lastPreBar = isPre && bar + 1 < bars && sections[bar + 1] === 'chorus';
 
       // -------- drums
       if (isOutro) {
-        push(start, { t: 'crash', vel: 1 });
+        if (bar === 0 || sections[bar - 1] !== 'outro') push(start, { t: 'crash', vel: 1 });
         push(start, { t: 'kick', vel: 1 });
         push(start + 8, { t: 'kick', vel: 0.8 });
         for (let s = 12; s < 16; s++) push(start + s, { t: 'snare', vel: 0.5 + (s - 12) * 0.12 });
-      } else if (isBuild) {
-        const lastBuild = bar + 1 < bars && sections[bar + 1] === 'chorus';
+      } else if (isBreak) {
+        if (isFirstBreakBar) push(start, { t: 'crash', vel: 0.9 });
+        [0, 8].forEach((s) => push(start + s, { t: 'kick', vel: 0.78 }));
+        [4, 12].forEach((s) => push(start + s, { t: 'clap', vel: 0.58 }));
+        [0, 2, 4, 6, 8, 10, 12, 14].forEach((s) => push(start + s, { t: 'hat', vel: 0.5 }));
+      } else if (isPre) {
         style.kick.forEach((s) => push(start + s, { t: 'kick', vel: 0.9 }));
-        if (lastBuild) {
+        style.clap.forEach((s) => push(start + s, { t: 'clap', vel: 0.82 }));
+        [0, 2, 4, 6, 8, 10, 12, 14].forEach((s) => push(start + s, { t: 'hat', vel: 0.66 }));
+        if (lastPreBar) {
           for (let s = 0; s < 16; s++) push(start + s, { t: 'snare', vel: 0.25 + (s / 16) * 0.65 });
+          for (let s = 1; s < 16; s += 2) push(start + s, { t: 'hat', vel: 0.45 });
         } else {
-          [0, 2, 4, 6, 8, 10, 12, 14].forEach((s) => push(start + s, { t: 'snare', vel: 0.35 }));
+          [0, 4, 8, 12].forEach((s) => push(start + s, { t: 'snare', vel: 0.3 }));
         }
-        [0, 2, 4, 6, 8, 10, 12, 14].forEach((s) => push(start + s, { t: 'hat', vel: 0.7 }));
       } else if (isIntro) {
         const first = bar === 0;
         (first ? [0, 8] : [0, 4, 8, 12]).forEach((s) => push(start + s, { t: 'kick', vel: first ? 0.7 : 0.88 }));
@@ -341,11 +363,14 @@
       if (isOutro) {
         push(start, { t: 'bass', midi: br, dur: 10, vel: 0.95, type: style.bass.type, cutoff: style.bass.cutoff });
         push(start + 10, { t: 'bass', midi: br + 7, dur: 5, vel: 0.85, type: style.bass.type, cutoff: style.bass.cutoff });
+      } else if (isBreak) {
+        push(start, { t: 'bass', midi: br, dur: 15, vel: 0.8, type: style.bass.type, cutoff: style.bass.cutoff });
+        push(start + 8, { t: 'bass', midi: br + 7, dur: 7, vel: 0.62, type: style.bass.type, cutoff: style.bass.cutoff });
       } else if (isIntro) {
         if (bar === 0) push(start, { t: 'bass', midi: br, dur: 14, vel: 0.85, type: style.bass.type, cutoff: style.bass.cutoff });
         else [0, 4, 8, 12].forEach((s) => push(start + s, { t: 'bass', midi: br, dur: 3, vel: 0.85, type: style.bass.type, cutoff: style.bass.cutoff }));
-      } else if (isBuild) {
-        [0, 4, 8, 12].forEach((s) => push(start + s, { t: 'bass', midi: br, dur: 3, vel: 0.85, type: style.bass.type, cutoff: style.bass.cutoff }));
+      } else if (isPre) {
+        [0, 4, 8, 12].forEach((s) => push(start + s, { t: 'bass', midi: br, dur: 3, vel: 0.86, type: style.bass.type, cutoff: style.bass.cutoff }));
       } else {
         const bp = style.bass;
         for (let k = 0; k < bp.pat.length; k++) {
@@ -361,8 +386,8 @@
       // -------- chords
       const cm = chordMidis(deg);
       const ch = style.chord;
-      if (isIntro || isBuild) {
-        push(start, { t: 'chord', midis: cm, dur: 15, vel: ch.vel * 0.8, type: ch.mode === 'pad' ? ch.type : 'triangle', cutoff: 1100, pad: true });
+      if (isIntro || isBreak) {
+        push(start, { t: 'chord', midis: cm, dur: 15, vel: ch.vel * (isBreak ? 0.92 : 0.8), type: ch.mode === 'pad' ? ch.type : 'triangle', cutoff: isBreak ? 1400 : 1100, pad: true });
       } else if (isOutro) {
         push(start, { t: 'chord', midis: cm, dur: 14, vel: ch.vel, type: ch.mode === 'pad' ? ch.type : 'triangle', cutoff: 1400, pad: true });
       } else if (ch.mode === 'pad') {
@@ -373,7 +398,7 @@
         for (const s of steps) {
           push(start + s, {
             t: 'chord', midis: cm, dur: ch.mode === 'gate8' ? 1.4 : 1.15,
-            vel: ch.vel * (isChorus ? 1 : 0.8), type: ch.type, cutoff: ch.cutoff,
+            vel: ch.vel * (isChorus ? 1 : isPre ? 0.9 : 0.8), type: ch.type, cutoff: ch.cutoff,
           });
         }
       }
@@ -396,12 +421,12 @@
 
       // -------- lead melody
       const notes = melodyByBar[bar];
-      if (notes && (sec === 'verse' || sec === 'chorus')) {
+      if (notes && (sec === 'verse' || sec === 'chorus' || sec === 'prechorus')) {
         const ld = style.lead;
         for (const n of notes) {
           push(start + n.step, {
             t: 'lead', midi: degreeToMidi(track.key, n.deg, 1), dur: n.len,
-            vel: n.vel * ld.vel * (sec === 'chorus' ? 1 : 0.86), type: ld.type, cutoff: ld.cutoff, send: ld.send,
+            vel: n.vel * ld.vel * (sec === 'chorus' ? 1 : sec === 'prechorus' ? 0.92 : 0.86), type: ld.type, cutoff: ld.cutoff, send: ld.send,
           });
         }
       }
@@ -667,7 +692,8 @@
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) throw new Error('OfflineAudioContext is not supported in this browser');
     if (!track || !track.duration || !track.bars) throw new Error('Invalid track for offline render');
-    const sr = Math.min(44100, Math.max(8000, Math.round(sampleRate || 32000)));
+    // 22.05kHz mono keeps a full ~2 minute song fast to pre-render (2~4s) and light in memory.
+    const sr = Math.min(44100, Math.max(8000, Math.round(sampleRate || 22050)));
     const totalFrames = Math.max(1, Math.round(track.duration * sr));
     const music = new TrackMusic(track);
     const stepSec = music.stepSec;
@@ -733,81 +759,168 @@
   }
 
   // ------------------------------------------------------- choreography map
-  // Multi-coach choreography: every block has per-player poses (`poses[i]`).
-  //  - sync  block (칼군무): every player does the same move.
-  //  - point block (포인트): each player gets a different move (1P / 2P / 3P).
+  // Beat-synced continuous choreography timeline.
+  // Every block is one dance routine cycle (4 or 8 beats). Inside a block the
+  // dancers move continuously on the beat; accuracy is judged every 2 beats.
+  //   sync  block (칼군무): every player dances the same routine together.
+  //   point block (파트/포인트): each player gets a different routine.
+  //   relay block (릴레이): same routine, staggered by beat so players take turns.
+  function sectionKindLabel(kind, occurrence, counts) {
+    switch (kind) {
+      case 'intro': return '인트로';
+      case 'verse': return occurrence === 1 && (counts.verse || 0) > 1 ? '1절' : (counts.verse || 0) > 1 ? '2절' : '1절';
+      case 'prechorus': return '프리코러스';
+      case 'chorus': return (counts.chorus || 0) > 1 ? (occurrence === 1 ? '후렴' : '2절 후렴') : '후렴';
+      case 'break': return '브릿지';
+      case 'outro': return '엔딩';
+    }
+    return kind;
+  }
+
   function buildChoreoTimeline(track, playerCount) {
+    const POSE = DP.poses;
+    const ALL = POSE.ROUTINES;
     const N = Math.max(1, Math.min(3, playerCount || 1));
     const rng = mulberry32(((track.seed || 1) ^ 0x9e3779b9) >>> 0);
-    const beat = 60 / track.bpm;
-    const diff = track.difficulty || 2;
-    let beats = diff === 1 ? 4 : diff === 2 ? 3 : 2;
-    if (beats * beat < 0.98) beats += 1;
-    const blockDur = beats * beat;
+    const bpm = track.bpm || 120;
     const dur = track.duration;
-    const n = Math.max(4, Math.round(dur / blockDur));
-    const realDur = dur / n;
-    const all = DP.poses.POSES.map((p) => p.id);
-    const blocks = [];
-    let recent = [];
-    const keep = diff >= 3 ? 2 : 1;
-    for (let i = 0; i < n; i++) {
-      let id;
-      if (i === 0 || i === n - 1) id = 'both_up';
-      else {
-        let tries = 0;
-        do {
-          id = all[Math.floor(rng() * all.length)];
-          tries++;
-        } while (recent.includes(id) && tries < 40);
-      }
-      recent.push(id);
-      if (recent.length > keep) recent.shift();
-      const isPoint = N > 1 && i > 0 && i < n - 1 && i % 4 === 2;
-      blocks.push({
-        poseId: id,
-        poses: new Array(N).fill(id),
-        mode: isPoint ? 'point' : 'sync',
-        start: i * realDur,
-        end: (i + 1) * realDur,
-        index: i,
-      });
-    }
+    const diff = track.difficulty || 2;
+    const bars = track.bars || Math.max(4, Math.round((dur * bpm) / 240));
+    // For built-in songs this equals 60/bpm exactly (duration = bars*240/bpm). For silent
+    // external mode it stretches the whole timeline to fill `duration`.
+    const beatSec = dur / (bars * 4);
+    const kinds = buildSections(bars);
 
-    if (N > 1) {
-      // Assign distinct moves to each player on point blocks (no repeats for the same player).
-      const prevByPlayer = new Array(N).fill(null);
-      for (let i = 0; i < blocks.length; i++) {
-        const blk = blocks[i];
-        if (blk.mode === 'point') {
-          const chosen = [];
-          let guard = 0;
-          while (chosen.length < N && guard < 300) {
-            guard++;
-            const cand = all[Math.floor(rng() * all.length)];
-            const pi = chosen.length;
-            if (chosen.includes(cand)) continue;
-            if (prevByPlayer[pi] === cand) continue;
-            if (i > 0 && blocks[i - 1].poses[pi] === cand) continue;
-            if (i + 1 < blocks.length && blocks[i + 1].poseId === cand) continue;
-            chosen.push(cand);
-          }
-          let k = 0;
-          while (chosen.length < N) {
-            const cand = all[(i * 5 + k * 4) % all.length];
-            k++;
-            if (!chosen.includes(cand) && prevByPlayer[chosen.length] !== cand) chosen.push(cand);
-            if (k > 40) chosen.push(all[(chosen.length + i) % all.length]);
-          }
-          blk.poses = chosen.slice(0, N);
-          blk.poseId = blk.poses[0];
-        } else {
-          blk.poses = new Array(N).fill(blk.poseId);
-        }
-        for (let p = 0; p < N; p++) prevByPlayer[p] = blk.poses[p];
-      }
+    // group contiguous bars into named sections with occurrence numbers
+    const rawSecs = [];
+    const counts = {};
+    for (let i = 0; i < kinds.length;) {
+      let j = i;
+      while (j < kinds.length && kinds[j] === kinds[i]) j++;
+      const kind = kinds[i];
+      counts[kind] = (counts[kind] || 0) + 1;
+      rawSecs.push({ kind, startBar: i, endBar: j, bars: j - i, occ: counts[kind] });
+      i = j;
     }
-    return { blocks, blockDur: realDur, beats, bpm: track.bpm, total: dur, playerCount: N };
+    const sections = rawSecs.map((s) => ({
+      kind: s.kind, label: sectionKindLabel(s.kind, s.occ, counts), bars: s.bars,
+      start: s.startBar * 4 * beatSec, end: Math.min(dur, s.endBar * 4 * beatSec),
+      startBeat: s.startBar * 4, endBeat: s.endBar * 4,
+    }));
+
+    const byLen = (len, pool) => pool.filter((r) => r.beats === len);
+    const maxLevelFor = (kind) => {
+      if (kind === 'intro' || kind === 'outro') return diff === 1 ? 1 : 2;
+      if (kind === 'verse') return diff === 1 ? 2 : 3;
+      return 3; // prechorus / chorus / break show off the signature 8-beat routines
+    };
+    const preferBeatsFor = (kind) => {
+      if (kind === 'chorus' || kind === 'prechorus' || kind === 'break') return 8;
+      return 4;
+    };
+    const chooseMode = (kind, localIdx) => {
+      if (N === 1) return 'sync';
+      if (kind === 'intro' || kind === 'outro') return 'sync';
+      if (kind === 'verse') return localIdx >= 2 && localIdx % 4 === 3 ? 'point' : 'sync';
+      if (kind === 'prechorus') return localIdx % 2 === 1 ? 'point' : 'sync';
+      if (kind === 'chorus') return localIdx % 4 === 1 ? 'point' : localIdx % 4 === 3 ? 'relay' : 'sync';
+      if (kind === 'break') return localIdx % 2 === 0 ? 'relay' : 'point';
+      return 'sync';
+    };
+
+    const blocks = [];
+    const lastByPlayer = new Array(N).fill(null);
+    const shuffle = (arr) => {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; }
+      return a;
+    };
+    const pickRoutines = (pool, count, avoid) => {
+      const fresh = shuffle(pool.filter((r) => !avoid.has(r.id)));
+      const rest = shuffle(pool.filter((r) => avoid.has(r.id)));
+      const out = [];
+      for (const r of fresh.concat(rest)) {
+        if (out.length >= count) break;
+        if (!out.some((o) => o.id === r.id)) out.push(r);
+      }
+      // safety: if pool is smaller than count, cycle through the pool
+      let k = 0;
+      while (out.length < count && pool.length && k < 32) { out.push(pool[(out.length + k) % pool.length]); k++; }
+      return out;
+    };
+
+    const totalBeats = bars * 4;
+    let beatCursor = 0;
+    let globalIdx = 0;
+    for (let si = 0; si < sections.length; si++) {
+      const sec = sections[si];
+      const secStartBeat = beatCursor;
+      const secEndBeat = sec.endBeat;
+      if (secEndBeat - secStartBeat < 1) continue;
+      const maxLevel = maxLevelFor(sec.kind);
+      const poolAll = ALL.filter((r) => r.level <= maxLevel);
+      const prefer = preferBeatsFor(sec.kind);
+      let localIdx = 0;
+      let cursor = secStartBeat;
+      while (cursor < secEndBeat - 0.001) {
+        const left = secEndBeat - cursor;
+        let len = prefer;
+        if (len === 8 && (left < 8 - 1e-6)) len = 4;
+        if (len > left) len = left;
+        // only whole 4 or 8 beat blocks fill the section; tail gets a 4-beat block
+        if (left - len > 0 && left - len < 4 - 1e-6) len = left; // absorb tiny remainder into this block
+        if (len < 4 - 1e-6) len = left;
+        const mode = chooseMode(sec.kind, localIdx);
+        let pool = byLen(len === 8 ? 8 : 4, poolAll);
+        if (!pool.length) { pool = byLen(4, poolAll); len = 4; }
+        let routines, offsets;
+        if (mode === 'point' && N > 1) {
+          const avoid = new Set(lastByPlayer.filter(Boolean));
+          const chosen = pickRoutines(pool, N, avoid);
+          routines = chosen.map((r) => r.id);
+          offsets = new Array(N).fill(0);
+        } else {
+          const avoid = new Set(lastByPlayer.filter(Boolean));
+          const rt = pickRoutines(pool, 1, avoid)[0];
+          routines = new Array(N).fill(rt.id);
+          offsets = mode === 'relay' && N > 1 ? Array.from({ length: N }, (_, p) => (p * rt.beats) / N) : new Array(N).fill(0);
+        }
+        // keep per-player no-immediate-repeat memory
+        for (let p = 0; p < N; p++) lastByPlayer[p] = routines[p];
+        const startSec = cursor * beatSec;
+        const endSec = Math.min(dur, (cursor + len) * beatSec);
+        blocks.push({
+          index: globalIdx,
+          section: sec.kind, sectionLabel: sec.label, sectionIndex: si,
+          start: startSec, end: endSec, beatSec,
+          beats: len, slots: Math.max(1, Math.round(len / 2)),
+          routineId: routines[0], routines, phaseOffsets: offsets, mode,
+        });
+        cursor += len;
+        globalIdx++;
+        localIdx++;
+        if (globalIdx > 400) break;
+      }
+      beatCursor = secEndBeat;
+    }
+    // exact end guard
+    if (blocks.length) blocks[blocks.length - 1].end = dur;
+    return {
+      blocks, blockDur: blocks.length ? blocks[0].end - blocks[0].start : 2,
+      beats: blocks.length ? blocks[0].beats : 4, bpm, beatSec, total: dur, playerCount: N, sections, final: true,
+    };
+  }
+
+  // Phase (0..1) of a player's routine at time t inside a block. Beat-locked:
+  // phase advances by 1 per routine cycle and relay blocks stagger players.
+  function routinePhaseAt(track, blk, playerIdx, t) {
+    if (!blk) return 0;
+    const rt = DP.poses.ROUTINE_BY_ID[blk.routines[playerIdx]] || DP.poses.ROUTINES[0];
+    const beatSec = blk.beatSec || 60 / ((track && track.bpm) || 120);
+    const beats = (t - blk.start) / beatSec + ((blk.phaseOffsets && blk.phaseOffsets[playerIdx]) || 0);
+    let ph = (beats / rt.beats) % 1;
+    if (ph < 0) ph += 1;
+    return ph;
   }
 
   DP.tracks = {
@@ -818,6 +931,7 @@
     buildEvents,
     buildSections,
     buildChoreoTimeline,
+    routinePhaseAt,
     renderTrackToBuffer,
     MIN_TRACK_SEC,
     MAX_TRACK_SEC,

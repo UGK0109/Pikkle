@@ -406,6 +406,10 @@ button { font-family: inherit; }
 .coach-pose { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
 .coach-emoji { font-size: clamp(.92rem, 2.6vmin, 1.35rem); line-height: 1; flex: none; }
 .coach-name { font-family: var(--font-display); font-size: clamp(.8rem, 2.5vmin, 1.3rem); color: #34125e; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.coach-card.multi .coach-name { white-space: normal; word-break: keep-all; text-align: center; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.coach-card.relay .coach-tag { color: #0f9bd7; }
+.coach-card.relay { border-style: dashed; }
+.coach-subhint { margin-top: 4px; font-weight: 700; font-size: clamp(.62rem, 1.7vmin, .82rem); color: #6a459c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 .pose-card {
   --pose-color: #ff5fa2;
@@ -445,6 +449,7 @@ button { font-family: inherit; }
 .next-body { display: flex; flex-direction: column; align-items: center; }
 .next-stick { width: clamp(46px, 10vmin, 78px); height: clamp(58px, 12.5vmin, 98px); }
 .next-name { font-weight: 800; font-size: clamp(.66rem, 1.9vmin, .88rem); white-space: nowrap; }
+.next-emoji { font-size: clamp(1rem, 2.8vmin, 1.4rem); line-height: 1.1; }
 .next-coaches { display: flex; gap: 4px; }
 .next-coach { display: flex; flex-direction: column; align-items: center; gap: 0; background: rgba(255, 255, 255, .12); border-radius: 10px; padding: 3px 6px; min-width: 58px; }
 .nc-badge { font-size: clamp(.54rem, 1.5vmin, .72rem); font-weight: 900; color: var(--pc); line-height: 1.2; }
@@ -476,9 +481,11 @@ button { font-family: inherit; }
 .pp-badge { background: var(--pc); color: #fff; font-family: var(--font-display); font-size: clamp(.82rem, 2.3vmin, 1.1rem); padding: 1px 10px; border-radius: 999px; text-shadow: 0 1px 1px rgba(0, 0, 0, .2); }
 .player-panel[data-p="2"] .pp-badge { color: #4a3200; text-shadow: none; }
 .pp-judge { font-family: var(--font-display); font-size: clamp(.86rem, 2.6vmin, 1.3rem); white-space: nowrap; min-height: 1.1em; }
+.pp-acc { font-weight: 900; font-size: clamp(.62rem, 1.8vmin, .84rem); color: #6a3aa3; background: #f1e9ff; border-radius: 999px; padding: 0 7px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .pp-judge[data-grade="perfect"] { color: #ff2f92; }
 .pp-judge[data-grade="great"] { color: #7c3dff; }
 .pp-judge[data-grade="good"] { color: #0f9bd7; }
+.pp-judge[data-grade="nice"] { color: #16a34a; }
 .pp-judge[data-grade="miss"] { color: #9a8fb5; }
 .pp-score { font-family: var(--font-display); font-size: clamp(1.45rem, 4.4vmin, 2.4rem); line-height: 1; color: #34125e; font-variant-numeric: tabular-nums; }
 .pp-combo { font-weight: 800; font-size: clamp(.68rem, 1.9vmin, .9rem); color: #ff7a00; min-height: 1.2em; }
@@ -599,6 +606,8 @@ button { font-family: inherit; }
 
 /* ============================== CARTOON DANCERS ============================== */
 .dancer-svg { width: 100%; height: 100%; overflow: visible; display: block; filter: drop-shadow(0 3px 3px rgba(22, 8, 48, .22)); }
+/* Live choreography dancers are joint-animated every frame in JS — no CSS bounce needed. */
+.dancer-svg.live, .live .dancer-svg { animation: none !important; }
 .pose-stick .dancer-svg, .coach-figure .dancer-svg, .next-stick .dancer-svg { animation: dancerBounce .78s cubic-bezier(.45, 0, .55, 1) infinite alternate; transform-origin: 50% 92%; }
 .next-stick .dancer-svg { animation-duration: .9s; }
 @keyframes dancerBounce { from { transform: translateY(0) scale(1, 1); } to { transform: translateY(-4.5px) scale(1.025, .985); } }
@@ -658,15 +667,17 @@ button { font-family: inherit; }
 @media (orientation: portrait) {
   .pose-overlay { flex-direction: column; align-items: center; gap: 6px; top: calc(60px + env(safe-area-inset-top)); width: 96vw; }
   .coach-panel { max-width: 96vw; }
-  .coach-card.multi { width: clamp(96px, 29vw, 160px); padding: 4px 4px 6px; }
-  .coach-figure { height: clamp(92px, 23vh, 150px); }
-  .coach-name { font-size: clamp(.72rem, 3.4vw, 1rem); }
+  .coach-card.multi { width: clamp(100px, 30vw, 176px); padding: 4px 4px 6px; }
+  .coach-figure { height: clamp(108px, 26vh, 180px); }
+  .coach-name { font-size: clamp(.72rem, 3.2vw, 1rem); }
   .coach-emoji { font-size: clamp(.85rem, 3.8vw, 1.15rem); }
   .coach-tag { font-size: clamp(.52rem, 2.5vw, .72rem); }
   .pose-card { min-width: min(86vw, 380px); }
+  .pose-stick { width: clamp(104px, 30vmin, 190px); height: clamp(130px, 36vmin, 230px); }
   .next-card { flex-direction: column; gap: 3px; padding: 5px 10px; min-width: 0; max-width: 94vw; margin-top: 0; }
-  .next-body { flex-direction: row; gap: 6px; }
-  .next-stick { width: 30px; height: 38px; }
+  .next-body { flex-direction: row; gap: 6px; align-items: center; }
+  .next-stick { width: 46px; height: 56px; }
+  .next-name { font-size: clamp(.72rem, 3.2vw, .95rem); white-space: normal; text-align: center; }
   .hud-song { max-width: 24vw; }
   .rec-pill { padding: 4px 8px; }
   .float-e { display: none; }
@@ -701,43 +712,45 @@ button { font-family: inherit; }
   .coach-panel .pose-timer { position: absolute; left: 6px; right: 6px; bottom: 3px; margin: 0; height: 4px; }
   .coach-panel.single .pose-timer { left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0 0 14px 14px; }
   .coach-strip { flex-direction: column; justify-content: center; gap: 1px; padding: 0 2px; font-size: clamp(.52rem, 1.5vh, .7rem); text-align: center; }
-  .coach-strip .coach-mode { font-size: .9em; padding: 1px 6px; max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+  .coach-strip .coach-mode { font-size: .9em; padding: 1px 6px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
   .coach-cards { gap: 5px; }
   .coach-card.multi {
     display: grid;
-    grid-template-columns: clamp(34px, 9vh, 70px) minmax(0, 1fr);
+    grid-template-columns: clamp(52px, 15.5vh, 104px) minmax(0, 1fr);
     grid-template-rows: auto auto;
     align-items: center; column-gap: 5px; row-gap: 0;
-    width: clamp(116px, 19vw, 226px);
+    width: clamp(116px, calc((100vw - 300px) / var(--n, 1)), 228px);
     padding: 2px 6px 3px 3px;
     border-width: 2px; border-radius: 12px;
     box-shadow: 0 2px 0 rgba(0, 0, 0, .22), 0 0 10px rgba(0, 0, 0, .16);
   }
-  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(38px, 10vh, 76px); }
+  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(60px, 17vh, 118px); overflow: visible; }
   .coach-top { grid-column: 2; }
   .coach-badge { font-size: clamp(.56rem, 1.6vh, .82rem); padding: 0 6px; }
   .coach-tag { font-size: clamp(.46rem, 1.3vh, .64rem); }
   .coach-pose { grid-column: 2; justify-content: flex-start; gap: 3px; }
   .coach-emoji { font-size: clamp(.66rem, 1.9vh, .96rem); }
-  .coach-name { font-size: clamp(.64rem, 1.95vh, .98rem); }
+  .coach-name { font-size: clamp(.6rem, 1.8vh, .92rem); line-height: 1.02; }
 
-  .pose-card { min-width: 0; max-width: 44vw; padding: 3px 8px 5px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, .3), 0 0 0 3px var(--pose-color); }
+  .pose-card { min-width: 0; max-width: 46vw; padding: 3px 8px 5px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, .3), 0 0 0 3px var(--pose-color); }
   .pose-head { font-size: clamp(.5rem, 1.35vh, .66rem); margin-bottom: 0; }
   .pose-main { gap: 5px; }
-  .pose-stick { width: clamp(38px, 10vh, 76px); height: clamp(44px, 12vh, 90px); }
+  .pose-stick { width: clamp(56px, 16vh, 108px); height: clamp(66px, 20vh, 130px); }
   .pose-emoji { font-size: clamp(.72rem, 2vh, 1.1rem); }
-  .pose-name { font-size: clamp(.92rem, 2.9vh, 1.5rem); }
+  .pose-name { font-size: clamp(.86rem, 2.7vh, 1.4rem); }
   .coach-move-tag { margin-top: 1px; font-size: clamp(.5rem, 1.35vh, .68rem); padding: 1px 6px; }
+  .coach-subhint { display: none; }
 
-  .next-card { flex-direction: row; align-items: center; gap: 4px; margin-top: 0; padding: 3px 6px; border-radius: 12px; min-width: 0; max-width: 36vw; }
+  .next-card { flex-direction: row; align-items: center; gap: 4px; margin-top: 0; padding: 3px 6px; border-radius: 12px; min-width: 0; max-width: 32vw; }
   .next-label { font-size: clamp(.48rem, 1.3vh, .64rem); }
-  .next-stick { width: clamp(26px, 7vh, 54px); height: clamp(32px, 8.5vh, 66px); }
-  .next-name { font-size: clamp(.5rem, 1.35vh, .68rem); }
+  .next-stick { width: clamp(34px, 10vh, 64px); height: clamp(40px, 12vh, 78px); }
+  .next-emoji { font-size: clamp(.7rem, 2vh, 1rem); }
+  .next-name { font-size: clamp(.5rem, 1.4vh, .72rem); white-space: normal; text-align: center; line-height: 1.05; }
   .next-coaches { gap: 3px; }
   .next-coach { min-width: 0; padding: 2px 4px; }
   .nc-badge { font-size: clamp(.44rem, 1.2vh, .6rem); }
   .nc-emoji { font-size: clamp(.62rem, 1.8vh, .9rem); }
-  .nc-name { font-size: clamp(.46rem, 1.25vh, .64rem); }
+  .nc-name { font-size: clamp(.46rem, 1.25vh, .64rem); white-space: normal; text-align: center; line-height: 1.05; }
 
   .players-bar { grid-template-columns: repeat(var(--n, 1), minmax(0, min(230px, 32vw))); gap: 6px; padding: 6px 8px calc(4px + env(safe-area-inset-bottom)); }
   .player-panel {
@@ -774,8 +787,8 @@ button { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 500px) {
   /* extra-tight values for phones held sideways (844x390, 915x412) */
   .pose-overlay { top: calc(46px + env(safe-area-inset-top)); }
-  .coach-strip .coach-mode { max-width: 78px; }
-  .coach-card.multi { width: clamp(112px, 18.6vw, 160px); }
+  .coach-strip .coach-mode { max-width: 100px; }
+  .coach-card.multi { width: clamp(112px, calc((100vw - 300px) / var(--n, 1)), 180px); }
   .next-card { max-width: 28vw; }
   .ready-kicker { display: none; }
   .ready-title { white-space: normal; max-width: 25vw; line-height: 1.05; }

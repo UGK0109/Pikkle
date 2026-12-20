@@ -342,14 +342,15 @@
     opts = opts || {};
     const pIdx = Math.max(0, Math.min(2, opts.player == null ? 0 : opts.player | 0));
     const pal = PALETTES[pIdx];
-    const j = stickJoints(poseId);
+    // Either a legacy static pose id or live dance joints (opts.joints) can be rendered.
+    const j = opts.joints || stickJoints(poseId);
     const uid = 'dp' + (++uidCounter);
     const head = j.head;
     const cx = head.x, cy = head.y, hr = 13.2;
     const hipMid = midP(j.hipL, j.hipR);
     const shMid = midP(j.shL, j.shR);
     const groundX = (j.anL.x + j.anR.x) / 2;
-    const groundY = Math.max(j.anL.y, j.anR.y) + 3.2;
+    const groundY = (j.shadowY != null ? j.shadowY : Math.max(j.anL.y, j.anR.y)) + 3.2;
 
     const defs =
       `<defs>` +
@@ -453,7 +454,7 @@
       `<circle cx="${f1(cx + hr + 1.5)}" cy="${f1(cy + 2)}" r="1.5" fill="#fff" fill-opacity=".85"/>`;
 
     // ---- face
-    const happy = ['both_up', 'heart', 'star', 'knee_up', 't_pose'].includes(poseId);
+    const happy = opts.happy != null ? !!opts.happy : ['both_up', 'heart', 'star', 'knee_up', 't_pose'].includes(poseId);
     const eyeY = cy + 2.3;
     if (happy) {
       out += `<path d="M ${f1(cx - 7.2)} ${f1(eyeY + 1.2)} Q ${f1(cx - 4.8)} ${f1(eyeY - 1.8)} ${f1(cx - 2.4)} ${f1(eyeY + 1.2)}" fill="none" stroke="#2a123f" stroke-width="2.1" stroke-linecap="round"/>` +
@@ -484,14 +485,473 @@
     }
 
     return (
-      `<svg class="dancer-svg" viewBox="0 -10 120 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">` +
+      `<svg class="dancer-svg${opts.live ? ' live' : ''}" viewBox="0 -10 120 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">` +
       defs + `<g class="dancer-body">` + out + `</g></svg>`
     );
+  }
+
+  // ======================================================================
+  //  CONTINUOUS CHOREOGRAPHY SYSTEM (continuous dance routines)
+  //  A routine is a function of cycle phase p (0..1) that returns a "rig":
+  //  body sway / crouch / lean plus hand and foot targets. The rig is turned
+  //  into joint positions every frame with 2-bone IK, so the cartoon dancers
+  //  really move their arms, legs, torso and head continuously on the beat.
+  // ======================================================================
+  function smooth(x) { x = x < 0 ? 0 : x > 1 ? 1 : x; return x * x * (3 - 2 * x); }
+  const TAU = Math.PI * 2;
+  const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerpN = (a, b, t) => a + (b - a) * t;
+  const lerpP2 = (a, b, t) => ({ x: lerpN(a.x, b.x, t), y: lerpN(a.y, b.y, t) });
+  const plateau = (x, k) => clampN(x * k, -1, 1);
+
+  const RIG = {
+    groundY: 140, hipY: 83, torsoLen: 38, halfShoulder: 10, halfHip: 5.5,
+    armUp: 19.5, armFore: 19.5, legUp: 28.5, legFore: 28.5,
+  };
+
+  function rot2(v, deg) {
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+    return { x: v.x * c - v.y * s, y: v.x * s + v.y * c };
+  }
+
+  // 2-bone IK: returns the elbow/knee joint closest to the limb's outward side.
+  // `outward` = -1 for left limbs (prefer smaller x), +1 for right limbs.
+  function solveLimb(sx, sy, tx, ty, l1, l2, outward) {
+    let dx = tx - sx, dy = ty - sy;
+    let d = Math.hypot(dx, dy);
+    const maxD = l1 + l2 - 0.2, minD = Math.abs(l1 - l2) + 0.4;
+    if (d < 1e-4) { dx = 0.0001; dy = 1; d = 1; }
+    if (d > maxD) { tx = sx + (dx / d) * maxD; ty = sy + (dy / d) * maxD; dx = tx - sx; dy = ty - sy; d = maxD; }
+    else if (d < minD) { tx = sx + (dx / d) * minD; ty = sy + (dy / d) * minD; dx = tx - sx; dy = ty - sy; d = minD; }
+    const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
+    const ux = dx / d, uy = dy / d;
+    const px = -uy, py = ux;
+    const e1 = { x: sx + ux * a + px * h, y: sy + uy * a + py * h };
+    const e2 = { x: sx + ux * a - px * h, y: sy + uy * a - py * h };
+    const e = (outward < 0 ? (e1.x <= e2.x ? e1 : e2) : (e1.x >= e2.x ? e1 : e2));
+    return { joint: e, end: { x: tx, y: ty } };
+  }
+
+  function defaultRig() {
+    return {
+      cx: 60, lift: 0, crouch: 0.08, sway: 0, lean: 0,
+      shoulderTilt: 0, headTilt: 0,
+      handL: { x: -16, y: 34 }, handR: { x: 16, y: 34 },
+      footL: { x: -7, y: 0 }, footR: { x: 7, y: 0 },
+      deco: null,
+    };
+  }
+  function mixRig(a, b, t) {
+    if (t <= 0) return a;
+    if (t >= 1) return b;
+    return {
+      cx: lerpN(a.cx, b.cx, t), lift: lerpN(a.lift, b.lift, t), crouch: lerpN(a.crouch, b.crouch, t),
+      sway: lerpN(a.sway, b.sway, t), lean: lerpN(a.lean, b.lean, t),
+      shoulderTilt: lerpN(a.shoulderTilt, b.shoulderTilt, t), headTilt: lerpN(a.headTilt, b.headTilt, t),
+      handL: lerpP2(a.handL, b.handL, t), handR: lerpP2(a.handR, b.handR, t),
+      footL: lerpP2(a.footL, b.footL, t), footR: lerpP2(a.footR, b.footR, t),
+      deco: t >= 0.5 ? b.deco : a.deco,
+    };
+  }
+  function rigFromKey(k) { return Object.assign(defaultRig(), k); }
+
+  function rigToJoints(r) {
+    r = r || defaultRig();
+    const lift = r.lift || 0;
+    const anL = { x: r.cx + r.footL.x, y: RIG.groundY + lift + r.footL.y };
+    const anR = { x: r.cx + r.footR.x, y: RIG.groundY + lift + r.footR.y };
+    const hipY = RIG.hipY + (r.crouch || 0) * 13 + lift;
+    const hipCx = r.cx + (r.sway || 0);
+    const hipTilt = -(r.sway || 0) * 0.35;
+    const hl = rot2({ x: -RIG.halfHip, y: 0 }, hipTilt), hr = rot2({ x: RIG.halfHip, y: 0 }, hipTilt);
+    const hipL = { x: hipCx + hl.x, y: hipY + hl.y }, hipR = { x: hipCx + hr.x, y: hipY + hr.y };
+    const hipMid = { x: (hipL.x + hipR.x) / 2, y: (hipL.y + hipR.y) / 2 };
+    const tlen = RIG.torsoLen - (r.crouch || 0) * 2;
+    const tv = rot2({ x: 0, y: -tlen }, r.lean || 0);
+    const shMid = { x: hipMid.x + tv.x, y: hipMid.y + tv.y };
+    const st = (r.lean || 0) + (r.shoulderTilt || 0);
+    const sl = rot2({ x: -RIG.halfShoulder, y: 0 }, st), sr = rot2({ x: RIG.halfShoulder, y: 0 }, st);
+    const shL = { x: shMid.x + sl.x, y: shMid.y + sl.y }, shR = { x: shMid.x + sr.x, y: shMid.y + sr.y };
+    const headAng = (r.lean || 0) + (r.headTilt || 0);
+    const hv = rot2({ x: 0, y: -22 }, headAng);
+    const head = { x: shMid.x + hv.x, y: shMid.y + hv.y, r: 11 };
+    const nv = rot2({ x: 0, y: -11 }, (r.lean || 0) * 0.7 + (r.headTilt || 0) * 0.5);
+    const neck = { x: shMid.x + nv.x, y: shMid.y + nv.y };
+    const hlT = rot2(r.handL, r.lean || 0), hrT = rot2(r.handR, r.lean || 0);
+    const armL = solveLimb(shL.x, shL.y, shMid.x + hlT.x, shMid.y + hlT.y, RIG.armUp, RIG.armFore, -1);
+    const armR = solveLimb(shR.x, shR.y, shMid.x + hrT.x, shMid.y + hrT.y, RIG.armUp, RIG.armFore, 1);
+    const legL = solveLimb(hipL.x, hipL.y, anL.x, anL.y, RIG.legUp, RIG.legFore, -1);
+    const legR = solveLimb(hipR.x, hipR.y, anR.x, anR.y, RIG.legUp, RIG.legFore, 1);
+    return {
+      head, neck, shL, shR, elL: armL.joint, elR: armR.joint, wrL: armL.end, wrR: armR.end,
+      hipL, hipR, knL: legL.joint, knR: legR.joint, anL: legL.end, anR: legR.end,
+      deco: r.deco || null, shadowY: RIG.groundY,
+    };
+  }
+
+  // ------------------------------------------------------------- routines
+  // 12 middle-school friendly routines, each repeating a 4- or 8-beat cycle.
+  const ROUTINE_DEFS = [
+    {
+      id: 'bounce_punch', name: '바운스 & 번갈아 찌르기', emoji: '🥊', hint: '무릎 바운스! 왼팔·오른팔 번갈아 하늘로!',
+      beats: 4, level: 1,
+      fn(p) {
+        const r = defaultRig();
+        const L = plateau(Math.sin(TAU * p), 3.4); // +1 left punch, -1 right punch
+        const bounce = 0.5 - 0.5 * Math.cos(TAU * 4 * p);
+        r.crouch = 0.14 + 0.24 * bounce;
+        r.sway = 3 * L; r.lean = 7 * L; r.headTilt = -5 * L;
+        r.handL = lerpP2({ x: -11, y: 15 }, { x: -30, y: -30 }, Math.max(0, L));
+        r.handR = lerpP2({ x: 11, y: 15 }, { x: 30, y: -30 }, Math.max(0, -L));
+        return r;
+      },
+    },
+    {
+      id: 'side_clap', name: '사이드 스텝 & 박수', emoji: '👏', hint: '좌우로 스텝! 2·4박에 짝짝 박수!',
+      beats: 4, level: 1,
+      fn(p) {
+        const r = defaultRig();
+        const c = Math.cos(TAU * p); // +1 left step, -1 right step
+        const clap = Math.pow(Math.max(0, Math.cos(TAU * 2 * (p - 0.25))), 3); // claps on beats 2 & 4
+        r.sway = -11 * c; r.lean = -8 * c; r.headTilt = 3 * c;
+        r.crouch = 0.16 + 0.16 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        r.handL = lerpP2({ x: -28, y: 2 }, { x: -2.5, y: -8 }, clap);
+        r.handR = lerpP2({ x: 28, y: 2 }, { x: 2.5, y: -8 }, clap);
+        r.footL = { x: -8 + 3 * c, y: -5 * Math.max(0, Math.sin(TAU * 2 * p)) };
+        r.footR = { x: 8 + 3 * c, y: -5 * Math.max(0, -Math.sin(TAU * 2 * p)) };
+        return r;
+      },
+    },
+    {
+      id: 'kpop_wave_point', name: 'K-POP 웨이브 & 포인트', emoji: '⭐', hint: '팔 웨이브! 그리고 대각선 포인트!',
+      beats: 8, level: 3,
+      fn(p) {
+        const a = defaultRig();
+        const w = Math.sin(TAU * 4 * p); // 2 waves over the first 4 beats
+        a.sway = 6 * w; a.lean = 4 * w; a.headTilt = -4 * w;
+        a.crouch = 0.14 + 0.18 * (0.5 - 0.5 * Math.cos(TAU * 8 * p));
+        const wp = Math.max(0, w), wn = Math.max(0, -w);
+        a.handL = { x: -17 - 4 * w, y: 2 - 32 * wp + 24 * wn };
+        a.handR = { x: 17 - 4 * w, y: 2 - 32 * wn + 24 * wp };
+        const b = defaultRig();
+        const q = plateau(Math.sin(TAU * 4 * (p - 0.5)), 3.2);
+        b.sway = 8 * q; b.lean = -5 * q; b.headTilt = 5 * q;
+        b.crouch = 0.12 + 0.2 * (0.5 - 0.5 * Math.cos(TAU * 4 * (p - 0.5)));
+        b.handR = lerpP2({ x: 9, y: 18 }, { x: 30, y: -30 }, Math.max(0, q));
+        b.handL = lerpP2({ x: -9, y: 18 }, { x: -30, y: -30 }, Math.max(0, -q));
+        const wB = smooth((p - 0.46) / 0.08);
+        return mixRig(a, b, wB);
+      },
+    },
+    {
+      id: 'shoulder_hip', name: '어깨 셰이크 & 힙 스웨이', emoji: '🕺', hint: '엉덩이는 좌우로! 어깨는 부들부들!',
+      beats: 8, level: 2,
+      fn(p) {
+        const r = defaultRig();
+        const s2 = Math.sin(TAU * 2 * p);
+        r.sway = 10 * s2; r.lean = -4 * s2;
+        r.shoulderTilt = -13 * s2 + 3 * Math.sin(TAU * 8 * p);
+        r.headTilt = 6 * s2;
+        r.crouch = 0.18 + 0.2 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        const shim = Math.sin(TAU * 8 * p);
+        r.handL = { x: -22, y: 4 + 3 * shim };
+        r.handR = { x: 22, y: 4 - 3 * shim };
+        return r;
+      },
+    },
+    {
+      id: 'cross_jump', name: '크로스 암 & 점프 오픈', emoji: '⭐', hint: '팔 X자로 모았다가 스타 점프로 펼쳐!',
+      beats: 4, level: 2,
+      fn(p) {
+        const cross = defaultRig();
+        cross.crouch = 0.5; cross.handL = { x: 14, y: 12 }; cross.handR = { x: -14, y: 12 };
+        const star = defaultRig();
+        star.crouch = 0; star.lift = -15; star.handL = { x: -31, y: -28 }; star.handR = { x: 31, y: -28 };
+        star.footL = { x: -17, y: -2 }; star.footR = { x: 17, y: -2 }; star.deco = 'sparkle';
+        let w;
+        if (p < 0.42) w = 0;
+        else if (p < 0.56) w = smooth((p - 0.42) / 0.14);
+        else if (p < 0.9) w = 1;
+        else w = 1 - smooth((p - 0.9) / 0.1);
+        const r = mixRig(cross, star, w);
+        r.crouch = lerpN(0.5, 0.02, w);
+        return r;
+      },
+    },
+    {
+      id: 'disco_finger', name: '디스코 핑거', emoji: '🪩', hint: '대각선 위아래! 번갈아 디스코!',
+      beats: 4, level: 2,
+      fn(p) {
+        const r = defaultRig();
+        const c = Math.cos(TAU * p);
+        r.sway = 8 * c; r.lean = 4 * c; r.headTilt = -4 * c;
+        r.crouch = 0.16 + 0.2 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        const A = c * 0.95;
+        r.handR = { x: 30 * Math.cos(A), y: 30 * Math.sin(A) };
+        r.handL = { x: -30 * Math.cos(A), y: -30 * Math.sin(A) };
+        return r;
+      },
+    },
+    {
+      id: 'rolling_heart', name: '롤링 암 & 하트', emoji: '💖', hint: '팔 돌리기! 그다음 머리 위 하트!',
+      beats: 8, level: 3,
+      fn(p) {
+        const a = defaultRig();
+        const ang = TAU * 4 * p;
+        a.crouch = 0.16 + 0.14 * (0.5 - 0.5 * Math.cos(TAU * 8 * p));
+        a.sway = 4 * Math.sin(ang); a.lean = 3 * Math.sin(ang);
+        a.handL = { x: -8 + 9 * Math.cos(ang), y: 5 + 12 * Math.sin(ang) };
+        a.handR = { x: 8 + 9 * Math.cos(ang), y: 5 + 12 * Math.sin(ang) };
+        const b = defaultRig();
+        const sw = Math.sin(TAU * 2 * (p - 0.5));
+        b.crouch = 0.14 + 0.16 * (0.5 - 0.5 * Math.cos(TAU * 4 * (p - 0.5)));
+        b.lean = 4 * sw; b.sway = 4 * sw; b.headTilt = -6 * sw;
+        b.handL = { x: -5.5, y: -37 }; b.handR = { x: 5.5, y: -37 }; b.deco = 'heart';
+        const w = smooth((p - 0.44) / 0.1) * (1 - smooth((p - 0.9) / 0.1));
+        return mixRig(a, b, w);
+      },
+    },
+    {
+      id: 'punch_kick', name: '펀치 & 킥 스텝', emoji: '🦵', hint: '가볍게 펀치! 그다음 무릎 높이 들기!',
+      beats: 4, level: 2,
+      fn(p) {
+        const A = defaultRig();
+        const pj = plateau(Math.sin(TAU * 2 * p), 3.6);
+        A.crouch = 0.16 + 0.18 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        A.lean = 6 * pj; A.sway = 3 * pj;
+        A.handL = lerpP2({ x: -10, y: 14 }, { x: -28, y: -14 }, Math.max(0, pj));
+        A.handR = lerpP2({ x: 10, y: 14 }, { x: 28, y: -14 }, Math.max(0, -pj));
+        const B = defaultRig();
+        const kk = plateau(Math.sin(TAU * 2 * (p - 0.5)), 3.4);
+        B.crouch = 0.14;
+        B.lean = -7 * kk; B.sway = -4 * kk;
+        B.handL = { x: -25, y: 4 }; B.handR = { x: 25, y: 4 };
+        B.footL = { x: -7, y: -30 * Math.max(0, kk) };
+        B.footR = { x: 7, y: -30 * Math.max(0, -kk) };
+        const w = smooth((p - 0.44) / 0.08) * (1 - smooth((p - 0.94) / 0.06));
+        return mixRig(A, B, w);
+      },
+    },
+    {
+      id: 'twist_finale', name: '피날레 트위스트', emoji: '🌀', hint: '상체를 좌우로 비틀고 팔을 흔들어!',
+      beats: 4, level: 2,
+      fn(p) {
+        const r = defaultRig();
+        const t = plateau(Math.sin(TAU * p), 2.8);
+        r.crouch = 0.16 + 0.2 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        r.shoulderTilt = 12 * t; r.lean = 3 * t; r.sway = -5 * t; r.headTilt = 9 * t;
+        r.handL = { x: -14 + 24 * t, y: 6 - 6 * Math.abs(t) };
+        r.handR = { x: 14 + 24 * t, y: 6 - 6 * Math.abs(t) };
+        return r;
+      },
+    },
+    {
+      id: 'clap_up', name: '머리 위 박수', emoji: '🙌', hint: '양손을 높이 올려 머리 위에서 짝짝!',
+      beats: 4, level: 1,
+      fn(p) {
+        const r = defaultRig();
+        const clap = Math.pow(Math.max(0, Math.cos(TAU * 2 * (p - 0.25))), 3);
+        r.crouch = 0.14 + 0.24 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        r.lean = 5 * Math.sin(TAU * p); r.sway = -3 * Math.sin(TAU * p);
+        r.handL = lerpP2({ x: -22, y: -33 }, { x: -2, y: -37 }, clap);
+        r.handR = lerpP2({ x: 22, y: -33 }, { x: 2, y: -37 }, clap);
+        return r;
+      },
+    },
+    {
+      id: 'robot_groove', name: '로봇 스텝', emoji: '🤖', hint: '로봇처럼 딱딱딱! 팔 각도를 맞춰!',
+      beats: 8, level: 3,
+      fn(p) {
+        const kf = [
+          { handL: { x: -24, y: -12 }, handR: { x: 15, y: 34 }, shoulderTilt: -6, headTilt: -5, crouch: 0.22, sway: -4, lean: -2 },
+          { handL: { x: -15, y: 34 }, handR: { x: 24, y: -12 }, shoulderTilt: 6, headTilt: 5, crouch: 0.22, sway: 4, lean: 2 },
+          { handL: { x: -30, y: -2 }, handR: { x: 30, y: -2 }, shoulderTilt: 0, headTilt: 0, crouch: 0.32, sway: 0, lean: 0 },
+          { handL: { x: -18, y: -26 }, handR: { x: 18, y: -26 }, shoulderTilt: 0, headTilt: 0, crouch: 0.12, sway: 0, lean: 0 },
+        ];
+        const x = p * 4, i = Math.floor(x) % 4, f = x - Math.floor(x);
+        const w = smooth((f - 0.78) / 0.22);
+        return mixRig(rigFromKey(kf[i]), rigFromKey(kf[(i + 1) % 4]), w);
+      },
+    },
+    {
+      id: 't_wing', name: 'T자 날개짓', emoji: '🕊️', hint: '양팔을 옆으로 쭉! 날개처럼 위아래로!',
+      beats: 4, level: 1,
+      fn(p) {
+        const r = defaultRig();
+        const flap = Math.sin(TAU * 2 * p);
+        const side = Math.sin(TAU * p);
+        r.crouch = 0.14 + 0.22 * (0.5 - 0.5 * Math.cos(TAU * 4 * p));
+        r.lean = 8 * side; r.sway = -6 * side; r.headTilt = -4 * side;
+        r.handL = { x: -44, y: -4 - 8 * flap };
+        r.handR = { x: 44, y: -4 - 8 * flap };
+        return r;
+      },
+    },
+  ];
+
+  const ROUTINES = ROUTINE_DEFS.map((d) => Object.assign({}, d, {
+    fn(p) { const v = d.fn(((p % 1) + 1) % 1); return v; },
+  }));
+  const ROUTINE_BY_ID = {};
+  for (const r of ROUTINES) ROUTINE_BY_ID[r.id] = r;
+
+  function routineJointSet(routineOrId, phase) {
+    const rt = typeof routineOrId === 'string' ? ROUTINE_BY_ID[routineOrId] : routineOrId;
+    if (!rt) return rigToJoints(defaultRig());
+    const p = ((phase % 1) + 1) % 1;
+    return rigToJoints(rt.fn(p));
+  }
+  function routineJoints(routineOrId, phase) { return routineJointSet(routineOrId, phase); }
+
+  function dancerSVG(routineOrId, phase, opts) {
+    opts = opts || {};
+    const joints = opts.joints || routineJointSet(routineOrId, phase);
+    return characterSVG(null, {
+      player: opts.player, joints, happy: opts.happy != null ? opts.happy : true, live: opts.live !== false,
+    });
+  }
+
+  // --------------------------------------------------- accuracy evaluator
+  function geoFromJoints(j) {
+    const shMid = midP(j.shL, j.shR), hipMid = midP(j.hipL, j.hipR);
+    const sw = Math.max(Math.hypot(j.shR.x - j.shL.x, j.shR.y - j.shL.y), 4);
+    return {
+      shMid, hipMid, sw, shL: j.shL, shR: j.shR, elL: j.elL, elR: j.elR, wrL: j.wrL, wrR: j.wrR,
+      hipL: j.hipL, hipR: j.hipR, knL: j.knL, knR: j.knR, anL: j.anL, anR: j.anR, head: j.head, vis: null,
+    };
+  }
+  function geoFromInfo(I) {
+    const lm = I._lm;
+    const v = (i) => (lm && lm[i] && lm[i].visibility != null ? lm[i].visibility : 1);
+    return {
+      shMid: I.shMid, hipMid: I.hipMid, sw: Math.max(I.sw, 0.02), shL: I.shL, shR: I.shR,
+      elL: I.elL, elR: I.elR, wrL: I.wrL, wrR: I.wrR, hipL: I.hipL, hipR: I.hipR,
+      knL: I.knL, knR: I.knR, anL: I.anL, anR: I.anR, head: I.nose,
+      vis: {
+        wrL: v(15), wrR: v(16), elL: v(13), elR: v(14), shL: v(11), shR: v(12), hipL: v(23), hipR: v(24),
+        knL: v(25), knR: v(26), anL: v(27), anR: v(28), head: v(0),
+      },
+    };
+  }
+
+  // Each feature is compared in shoulder-width units, so it is independent of
+  // distance from the camera and of where in the frame the player stands.
+  const FEATURES = [
+    { id: 'wrL', kind: 'p', pt: 'wrL', ref: 'shMid', vis: 'wrL', base: 1.0, tol: 0.66 },
+    { id: 'wrR', kind: 'p', pt: 'wrR', ref: 'shMid', vis: 'wrR', base: 1.0, tol: 0.66 },
+    { id: 'elL', kind: 'p', pt: 'elL', ref: 'shMid', vis: 'elL', base: 0.42, tol: 0.75 },
+    { id: 'elR', kind: 'p', pt: 'elR', ref: 'shMid', vis: 'elR', base: 0.42, tol: 0.75 },
+    { id: 'knL', kind: 'p', pt: 'knL', ref: 'hipMid', vis: 'knL', leg: true, base: 0.30, tol: 0.58 },
+    { id: 'knR', kind: 'p', pt: 'knR', ref: 'hipMid', vis: 'knR', leg: true, base: 0.30, tol: 0.58 },
+    { id: 'anL', kind: 'p', pt: 'anL', ref: 'hipMid', vis: 'anL', leg: true, base: 0.26, tol: 0.62 },
+    { id: 'anR', kind: 'p', pt: 'anR', ref: 'hipMid', vis: 'anR', leg: true, base: 0.26, tol: 0.62 },
+    { id: 'head', kind: 'p', pt: 'head', ref: 'shMid', vis: 'head', base: 0.40, tol: 0.55 },
+    { id: 'shTilt', kind: 's', calc: (g) => (g.shR.y - g.shL.y) / g.sw, base: 0.42, tol: 0.40 },
+    { id: 'lean', kind: 's', calc: (g) => (g.shMid.x - g.hipMid.x) / g.sw, base: 0.55, tol: 0.42 },
+    { id: 'torsoH', kind: 's', calc: (g) => (g.hipMid.y - g.shMid.y) / g.sw, base: 0.36, tol: 0.55 },
+    { id: 'hipTilt', kind: 's', calc: (g) => (g.hipR.y - g.hipL.y) / g.sw, base: 0.16, tol: 0.38 },
+  ];
+  function featuresOf(g) {
+    const out = {};
+    for (const f of FEATURES) {
+      if (f.kind === 'p') {
+        const p = g[f.pt], r = g[f.ref];
+        if (!p || !r) { out[f.id] = null; continue; }
+        out[f.id] = { x: (p.x - r.x) / g.sw, y: (p.y - r.y) / g.sw };
+      } else {
+        const v = f.calc(g);
+        out[f.id] = isFinite(v) ? v : 0;
+      }
+    }
+    return out;
+  }
+  const NEUTRAL_FEATURES = featuresOf(geoFromJoints(rigToJoints(defaultRig())));
+  const featureDelta = (f, a, b) => {
+    if (a == null || b == null) return 0;
+    if (f.kind === 'p') return Math.hypot(a.x - b.x, a.y - b.y);
+    return Math.abs(a - b);
+  };
+
+  /**
+   * Compares the player's live landmarks with the coach routine at this phase.
+   * Returns { accuracy: 0..1, pct: 0..100, score, match }.
+   * Features that are far from the neutral standing pose get more weight, so a
+   * player standing still cannot score well just by matching the idle limbs.
+   */
+  function evaluateRoutine(routineOrId, phase, landmarks, aspect, opts) {
+    opts = opts || {};
+    const rt = typeof routineOrId === 'string' ? ROUTINE_BY_ID[routineOrId] : routineOrId;
+    if (!rt || !landmarks) return { accuracy: 0, pct: 0, score: 0, match: false };
+    let exp, obs;
+    try {
+      exp = featuresOf(geoFromJoints(routineJointSet(rt, phase)));
+      const I = buildInfo(landmarks, aspect || 16 / 9);
+      I._lm = landmarks;
+      obs = featuresOf(geoFromInfo(I));
+    } catch (e) {
+      return { accuracy: 0, pct: 0, score: 0, match: false };
+    }
+    const tolScale = opts.tolScale || 1;
+    const useLegs = !opts.noLegs;
+    const vis = geoFromInfoSafeVis(landmarks);
+    let sumW = 0, sumS = 0;
+    for (const f of FEATURES) {
+      if (f.leg && !useLegs) continue;
+      const e = exp[f.id], o = obs[f.id];
+      if (e == null || o == null) continue;
+      if (f.vis && vis && vis[f.vis] != null && vis[f.vis] < 0.22) continue;
+      const dev = featureDelta(f, e, NEUTRAL_FEATURES[f.id]);
+      const w = f.base * (0.22 + Math.min(2.6, dev) * 1.15);
+      const d = featureDelta(f, e, o);
+      const sim = clamp01(1 - d / (f.tol * tolScale));
+      sumW += w; sumS += w * sim;
+    }
+    const acc = sumW > 0 ? sumS / sumW : 0;
+    return { accuracy: acc, pct: Math.round(acc * 100), score: acc, match: acc >= 0.5 };
+  }
+  function geoFromInfoSafeVis(lm) {
+    if (!lm) return null;
+    const vis = {};
+    const map = { wrL: 15, wrR: 16, elL: 13, elR: 14, shL: 11, shR: 12, hipL: 23, hipR: 24, knL: 25, knR: 26, anL: 27, anR: 28, head: 0 };
+    for (const k in map) { const l = lm[map[k]]; vis[k] = l && l.visibility != null ? l.visibility : 1; }
+    return vis;
+  }
+
+  // Builds MediaPipe-style landmarks from a routine frame (used by demo mode
+  // so the demo skeletons really dance along with the coach character).
+  function routineLandmarks(routineOrId, phase, playerIdx, playerCount, opts) {
+    opts = opts || {};
+    const N = Math.max(1, playerCount || 1);
+    const lag = opts.lag || 0;
+    const ph = (((phase - lag) % 1) + 1) % 1;
+    const j = routineJointSet(routineOrId, ph);
+    const skill = opts.skill == null ? 0.9 : opts.skill;
+    const noise = (1 - skill) * 0.09;
+    const t = opts.time || 0;
+    const lm = new Array(33);
+    for (let i = 0; i < 33; i++) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 1 };
+    const Y0 = 0.16, Y1 = 0.88;
+    const put = (i, p) => {
+      const mx = clampN((playerIdx + clampN(p.x / 120, 0.02, 0.98)) / N, 0, 1);
+      let nx = 1 - mx, ny = Y0 + clampN(p.y / 150, 0, 1) * (Y1 - Y0);
+      if (noise > 0) {
+        const k = i * 97.13;
+        nx += Math.sin(k * 1.7 + t * 11.3) * noise * 0.5;
+        ny += Math.cos(k * 2.3 + t * 9.7) * noise * 0.5;
+      }
+      lm[i].x = nx; lm[i].y = ny;
+    };
+    put(0, j.head); put(11, j.shL); put(12, j.shR);
+    put(13, j.elL); put(14, j.elR); put(15, j.wrL); put(16, j.wrR);
+    put(23, j.hipL); put(24, j.hipR); put(25, j.knL); put(26, j.knR); put(27, j.anL); put(28, j.anR);
+    return lm;
   }
 
   DP.poses = {
     POSES, POSE_BY_ID, evaluate, buildInfo,
     characterSVG, stickSVG: characterSVG, stickJoints, PALETTES,
-    _EVAL: EVAL,
+    ROUTINES, ROUTINE_BY_ID, routineJoints, rigToJoints, dancerSVG, evaluateRoutine, routineLandmarks,
+    _EVAL: EVAL, _FEATURES: FEATURES, _NEUTRAL: NEUTRAL_FEATURES,
   };
 })();

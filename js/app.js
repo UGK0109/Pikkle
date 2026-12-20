@@ -23,9 +23,13 @@
   const GRADE_INFO = {
     perfect: { label: 'PERFECT!', base: 1000, color: '#ff2f92' },
     great: { label: 'GREAT!', base: 700, color: '#9b6bff' },
-    good: { label: 'GOOD', base: 400, color: '#2ec5ff' },
+    good: { label: 'GOOD', base: 450, color: '#2ec5ff' },
+    nice: { label: 'NICE', base: 250, color: '#16a34a' },
     miss: { label: '아쉬워요', base: 0, color: '#b7a9d6' },
   };
+  // Accuracy thresholds for the 2-beat judgment slots (kid-friendly, generous).
+  const GRADE_CUTS = { perfect: 0.76, great: 0.60, good: 0.44, nice: 0.28 };
+  const DEMO_SKILLS = [0.93, 0.87, 0.83];
   const POSE_CONN = [
     [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
     [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28],
@@ -80,7 +84,7 @@
   // Playing a single AudioBufferSourceNode keeps music smooth even while MediaPipe runs.
   const preparedBuffers = new Map();
   const MAX_PREPARED_BUFFERS = 2;
-  const PRERENDER_SAMPLE_RATE = 32000; // mono pre-render rate: fast on phones, ample for the synth
+  const PRERENDER_SAMPLE_RATE = 22050; // mono pre-render rate: fast for full 2-minute songs, ample for the synth
   const DETECT_INTERVAL_MS = 62; // ~16fps MediaPipe inference (55~65ms) to cut mobile CPU/heat
   let toastTimer = null;
 
@@ -269,7 +273,7 @@
       key: 60,
       prog: [1, 5, 6, 4],
       seed: 770 + bpm,
-      duration: 75,
+      duration: 120,
       tag: '외부 노래',
       colorA: '#a78bfa',
       colorB: '#ff9ad2',
@@ -821,12 +825,11 @@
   function makePlayers(n) {
     return Array.from({ length: n }, (_, i) => ({
       idx: i, score: 0, combo: 0, maxCombo: 0,
-      counts: { perfect: 0, great: 0, good: 0, miss: 0 },
-      acc: { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 },
-      liveMatch: false, lastGrade: null,
+      counts: { perfect: 0, great: 0, good: 0, nice: 0, miss: 0 },
+      slot: { acc: 0, w: 0 },
+      accPct: 0, liveMatch: false, lastGrade: null,
     }));
   }
-  function resetAcc(p) { p.acc = { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 }; }
 
   function setLoading(on, text, pct, sub) {
     if (!on) { els.loadingOverlay.classList.add('hidden'); return; }
@@ -883,66 +886,80 @@
       d.dataset.p = i;
       d.style.setProperty('--pc', PLAYER_COLORS[i].hex);
       d.innerHTML =
-        `<div class="pp-top"><span class="pp-badge">${PLAYER_COLORS[i].name}</span><span class="pp-judge"></span></div>` +
+        `<div class="pp-top"><span class="pp-badge">${PLAYER_COLORS[i].name}</span><span class="pp-acc">0%</span><span class="pp-judge"></span></div>` +
         `<div class="pp-score">0</div><div class="pp-combo"></div>`;
       els.playersBar.appendChild(d);
-      els.panels.push({ root: d, score: d.querySelector('.pp-score'), combo: d.querySelector('.pp-combo'), judge: d.querySelector('.pp-judge') });
+      els.panels.push({ root: d, score: d.querySelector('.pp-score'), combo: d.querySelector('.pp-combo'), judge: d.querySelector('.pp-judge'), acc: d.querySelector('.pp-acc') });
     }
     els.poseTotal.textContent = game.timeline.blocks.length;
     updatePoseCard(0);
   }
 
   // ---------------------------------------------------- coach cards (1~3 coaches)
-  function dancerSVG(poseId, playerIdx) {
-    return DP.poses.characterSVG(poseId, { player: playerIdx });
+  function dancerSVG(routineId, phase, playerIdx) {
+    return DP.poses.dancerSVG(routineId, phase, { player: playerIdx, live: true });
+  }
+  function routineOf(blk, i) {
+    return DP.poses.ROUTINE_BY_ID[blk.routines[i]] || DP.poses.ROUTINES[0];
+  }
+  function modeTag(blk) {
+    return blk.mode === 'point' ? '🔥 포인트!' : blk.mode === 'relay' ? '🔁 릴레이!' : '🤝 칼군무';
+  }
+  function modeText(blk, multi) {
+    if (blk.mode === 'point') return '🔥 포인트 구간 — 각자 다른 안무!';
+    if (blk.mode === 'relay') return '🔁 릴레이 구간 — 번갈아 박자 율동!';
+    return multi ? '🤝 칼군무 구간 — 다 같이 같은 안무!' : '🕺 연속 안무';
   }
 
-  function singleCardHTML(pose, idx) {
+  function singleCardHTML(rt, idx, total, blk) {
     return (
       `<div class="pose-head">` +
-        `<span class="pose-index">동작 <b>${idx + 1}</b>/${game.timeline.blocks.length}</span>` +
-        `<span class="pose-hint">${escapeHtml(pose.hint)}</span>` +
+        `<span class="pose-index">안무 <b>${idx + 1}</b>/${total}</span>` +
+        `<span class="pose-hint">${escapeHtml(blk.sectionLabel)} · ${rt.beats}박 율동</span>` +
       `</div>` +
       `<div class="pose-main">` +
-        `<div class="pose-stick">${dancerSVG(pose.id, 0)}</div>` +
+        `<div class="pose-stick live">${dancerSVG(rt.id, 0, 0)}</div>` +
         `<div class="pose-title-wrap">` +
-          `<div class="pose-emoji">${pose.emoji}</div>` +
-          `<div class="pose-name">${escapeHtml(pose.name)}</div>` +
-          `<div class="coach-move-tag">🤝 칼군무</div>` +
+          `<div class="pose-emoji">${rt.emoji}</div>` +
+          `<div class="pose-name">${escapeHtml(rt.name)}</div>` +
+          `<div class="coach-move-tag">🎵 박자에 맞춰 계속 춤춰요!</div>` +
+          `<div class="coach-subhint">${escapeHtml(rt.hint)}</div>` +
         `</div>` +
       `</div>`
     );
   }
 
-  function multiCardHTML(pose, blk, pIdx) {
+  function multiCardHTML(rt, blk, pIdx) {
     return (
       `<div class="coach-top">` +
         `<span class="coach-badge">${PLAYER_COLORS[pIdx].name}</span>` +
-        `<span class="coach-tag">${blk.mode === 'point' ? '🔥 포인트!' : '🤝 칼군무'}</span>` +
+        `<span class="coach-tag">${modeTag(blk)}</span>` +
       `</div>` +
-      `<div class="coach-figure">${dancerSVG(pose.id, pIdx)}</div>` +
+      `<div class="coach-figure live">${dancerSVG(rt.id, 0, pIdx)}</div>` +
       `<div class="coach-pose">` +
-        `<span class="coach-emoji">${pose.emoji}</span>` +
-        `<span class="coach-name">${escapeHtml(pose.name)}</span>` +
+        `<span class="coach-emoji">${rt.emoji}</span>` +
+        `<span class="coach-name">${escapeHtml(rt.name)}</span>` +
       `</div>`
     );
   }
 
   function renderNextCard(nb, multi) {
     const n = state.playerCount;
-    const poses = nb.poses || [nb.poseId];
     if (!multi) {
-      const np = DP.poses.POSE_BY_ID[nb.poseId];
-      els.nextBody.innerHTML = `<div class="next-stick">${dancerSVG(np.id, 0)}</div><span class="next-name">${escapeHtml(np.name)}</span>`;
+      const rt = routineOf(nb, 0);
+      els.nextBody.innerHTML =
+        `<div class="next-stick">${dancerSVG(rt.id, 0.3, 0)}</div>` +
+        `<span class="next-emoji">${rt.emoji}</span>` +
+        `<span class="next-name">${escapeHtml(rt.name)}</span>`;
       return;
     }
     let html = '';
     for (let i = 0; i < n; i++) {
-      const np = DP.poses.POSE_BY_ID[poses[i] || nb.poseId];
+      const rt = routineOf(nb, i);
       html += `<div class="next-coach" data-p="${i}" style="--pc:${PLAYER_COLORS[i].hex}">` +
         `<span class="nc-badge">${PLAYER_COLORS[i].name}</span>` +
-        `<span class="nc-emoji">${np.emoji}</span>` +
-        `<span class="nc-name">${escapeHtml(np.name)}</span></div>`;
+        `<span class="nc-emoji">${rt.emoji}</span>` +
+        `<span class="nc-name">${escapeHtml(rt.name)}</span></div>`;
     }
     els.nextBody.innerHTML = `<div class="next-coaches">${html}</div>`;
   }
@@ -953,7 +970,6 @@
     if (!blk) return;
     const n = state.playerCount;
     const multi = n > 1;
-    const poses = blk.poses || [blk.poseId];
     const wrap = els.coachCards;
     wrap.innerHTML = '';
     wrap.classList.toggle('multi', multi);
@@ -963,32 +979,33 @@
     els.poseCount.textContent = idx + 1;
     els.poseTotal.textContent = blocks.length;
     els.coachMode.dataset.mode = blk.mode || 'sync';
-    els.coachMode.textContent = multi
-      ? (blk.mode === 'point' ? '🔥 포인트 구간 — 각자 다른 동작!' : '🤝 칼군무 구간 — 다 같이 같은 동작!')
-      : '동작 안내';
+    els.coachMode.textContent = multi ? `${blk.sectionLabel} · ${modeText(blk, multi)}` : `${blk.sectionLabel} · ${blk.beats}박 연속 안무`;
+    game.coachLive = [];
     if (!multi) {
-      const pose = DP.poses.POSE_BY_ID[poses[0]];
+      const rt = routineOf(blk, 0);
       const card = document.createElement('div');
-      card.className = 'pose-card coach-card single pose-' + pose.id;
+      card.className = 'pose-card coach-card single live-card';
       card.dataset.p = '0';
-      card.style.setProperty('--pose-color', pose.color);
+      card.style.setProperty('--pose-color', '#ff5fa2');
       card.style.setProperty('--pc', PLAYER_COLORS[0].hex);
-      card.innerHTML = singleCardHTML(pose, idx);
+      card.innerHTML = singleCardHTML(rt, idx, blocks.length, blk);
       wrap.appendChild(card);
       void card.offsetWidth;
       card.classList.add('flip-in');
+      game.coachLive.push({ el: card.querySelector('.pose-stick.live'), playerIdx: 0, routineId: rt.id });
     } else {
       for (let i = 0; i < n; i++) {
-        const pose = DP.poses.POSE_BY_ID[poses[i] || blk.poseId];
+        const rt = routineOf(blk, i);
         const card = document.createElement('div');
-        card.className = 'coach-card multi pose-' + pose.id + (blk.mode === 'point' ? ' point' : '');
+        card.className = 'coach-card multi live-card' + (blk.mode === 'point' ? ' point' : '') + (blk.mode === 'relay' ? ' relay' : '');
         card.dataset.p = i;
-        card.style.setProperty('--pose-color', pose.color);
+        card.style.setProperty('--pose-color', PLAYER_COLORS[i].hex);
         card.style.setProperty('--pc', PLAYER_COLORS[i].hex);
-        card.innerHTML = multiCardHTML(pose, blk, i);
+        card.innerHTML = multiCardHTML(rt, blk, i);
         wrap.appendChild(card);
         void card.offsetWidth;
         card.classList.add('flip-in');
+        game.coachLive.push({ el: card.querySelector('.coach-figure.live'), playerIdx: i, routineId: rt.id });
       }
     }
     els.poseTimerFill.style.width = '100%';
@@ -998,6 +1015,22 @@
       renderNextCard(nb, multi);
     } else {
       els.nextCard.classList.add('hidden');
+    }
+  }
+
+  // Live dancer painting: redraws every coach character at the current beat phase (~30fps).
+  function paintCoachDancers(t, force) {
+    const live = game.coachLive;
+    if (!live || !live.length) return;
+    const blk = game.timeline && game.timeline.blocks[game.blockIdx];
+    if (!blk) return;
+    const now = performance.now();
+    if (!force && now - (game.lastDancerPaint || 0) < 32) return;
+    game.lastDancerPaint = now;
+    for (const c of live) {
+      if (!c.el) continue;
+      const ph = DP.tracks.routinePhaseAt(game.song, blk, c.playerIdx, t);
+      c.el.innerHTML = DP.poses.dancerSVG(c.routineId, ph, { player: c.playerIdx, live: true });
     }
   }
 
@@ -1113,7 +1146,7 @@
     prepareTrackAudio(track); // start off-line pre-render right away (finishes during camera/AI load & ready wait)
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
-    game.blockIdx = -1; game.blockFinalized = true;
+    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.demoLms = [];
     game.t = 0; game.lastT = 0;
     game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
     game.detected = { landmarks: [], time: 0 };
@@ -1174,7 +1207,7 @@
     prepareTrackAudio(track);
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
-    game.blockIdx = -1; game.blockFinalized = true;
+    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.demoLms = [];
     game.t = 0; game.lastT = 0;
     game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
     game.detected = { landmarks: [], time: 0 };
@@ -1213,12 +1246,12 @@
 
   function beginPlay() {
     game.phase = 'playing';
-    game.blockIdx = -1; game.blockFinalized = true;
+    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = '';
     game.t = 0; game.lastT = 0;
     game.detected = { landmarks: [], time: 0 };
     game.lastDetect = 0; game.lastVideoTime = -1;
     game.zoneFlash = []; game.particles = []; game.zoneMatch = [];
-    for (const p of game.players) { p.acc = { matchedTime: 0, streak: 0, bestStreak: 0, maxConf: 0 }; p.liveMatch = false; }
+    for (const p of game.players) { p.slot = { acc: 0, w: 0 }; p.liveMatch = false; p.accPct = 0; }
     const interval = state.tlSpeed === 8 ? 250 : 133;
     els.recFrames.textContent = '0';
     game.timelapse = new DP.timelapse.TimelapseRecorder(els.tlCanvas, {
@@ -1235,32 +1268,41 @@
   function startBlock(idx) {
     game.blockIdx = idx;
     game.blockFinalized = false;
-    for (const p of game.players) resetAcc(p);
-    game.demoPlan = [];
-    if (game.demo) {
-      const rng = DP.tracks.mulberry32((((game.song.seed || 5) * 131 + idx * 7919) >>> 0) || 1);
-      const skills = [0.93, 0.8, 0.72];
-      for (let i = 0; i < state.playerCount; i++) {
-        const r = rng();
-        if (r < skills[i]) game.demoPlan.push({ hit: true, frac: 0.1 + rng() * 0.3, conf: 0.78 + rng() * 0.22 });
-        else game.demoPlan.push({ hit: false, frac: 1, conf: 0 });
-      }
-    }
+    game.slotIdx = -1;
+    game._slotKey = '';
+    const blk = game.timeline.blocks[idx];
+    for (const p of game.players) { p.slot = { acc: 0, w: 0 }; p.liveMatch = false; }
     updatePoseCard(idx);
+    // Draw the first frame of the new routine immediately (beat phase starts at 0,
+    // relay blocks offset each player by a fraction of the cycle).
+    if (blk) paintCoachDancers(blk.start, true);
   }
 
-  function updateZones() {
+  // Demo mode: synthetic landmarks that really follow the target routine,
+  // with a tiny bit of wobble per player skill so scores feel alive.
+  function demoLandmarksFor(i, blk, t) {
+    const n = state.playerCount;
+    const ph = DP.tracks.routinePhaseAt(game.song, blk, i, t);
+    const skill = DEMO_SKILLS[i % DEMO_SKILLS.length];
+    return DP.poses.routineLandmarks(blk.routines[i], ph, i, n, { skill, time: t, lag: (1 - skill) * 0.02 });
+  }
+
+  function updateZones(t) {
     const n = state.playerCount;
     if (!game.zoneMatch) game.zoneMatch = [];
     const blk = game.timeline.blocks[game.blockIdx];
+    if (!blk) return;
+    const diff = game.song.difficulty || 2;
+    const tolScale = diff === 1 ? 1.28 : diff === 3 ? 1.0 : 1.14;
     if (game.demo) {
-      if (blk) {
-        const dur = blk.end - blk.start;
-        for (let i = 0; i < n; i++) {
-          const plan = game.demoPlan[i];
-          const on = !!(plan && plan.hit && game.t >= blk.start + plan.frac * dur);
-          game.zoneMatch[i] = { matched: on, score: on ? plan.conf : 0 };
-        }
+      if (!game.demoLms) game.demoLms = new Array(n).fill(null);
+      const aspect = 16 / 9;
+      for (let i = 0; i < n; i++) {
+        const ph = DP.tracks.routinePhaseAt(game.song, blk, i, t);
+        const lm = demoLandmarksFor(i, blk, t);
+        game.demoLms[i] = lm;
+        const r = DP.poses.evaluateRoutine(blk.routines[i], ph, lm, aspect, { tolScale });
+        game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct };
       }
       return;
     }
@@ -1269,10 +1311,10 @@
     const aspect = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9;
     for (let i = 0; i < n; i++) {
       const item = z[i];
-      if (!item || !blk) { game.zoneMatch[i] = { matched: false, score: 0 }; continue; }
-      const pid = (blk.poses && blk.poses[i]) || blk.poseId;
-      const r = DP.poses.evaluate(pid, item.lm, aspect);
-      game.zoneMatch[i] = { matched: r.match, score: r.score };
+      if (!item) { game.zoneMatch[i] = { matched: false, score: 0, pct: 0 }; continue; }
+      const ph = DP.tracks.routinePhaseAt(game.song, blk, i, t);
+      const r = DP.poses.evaluateRoutine(blk.routines[i], ph, item.lm, aspect, { tolScale });
+      game.zoneMatch[i] = { matched: r.accuracy >= 0.58, score: r.accuracy, pct: r.pct };
     }
     const chips = els.zoneLabels.children;
     for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('dim', !z[i]);
@@ -1288,52 +1330,77 @@
     game.lastT = t;
     game.t = t;
 
+    // block transition: grade the last open slot of the previous block first
     while (game.blockIdx + 1 < blocks.length && t >= blocks[game.blockIdx + 1].start - 0.0001) {
-      if (game.blockIdx >= 0 && !game.blockFinalized) finalizeBlock();
+      if (game.blockIdx >= 0 && !game.blockFinalized) finalizeSlot();
       startBlock(game.blockIdx + 1);
     }
-    if (!game.blockFinalized && game.blockIdx >= 0) {
-      const blk = blocks[game.blockIdx];
+    const blk = blocks[game.blockIdx];
+    if (!blk) return;
+    const slotSec = (blk.beatSec || 60 / game.song.bpm) * 2;
+
+    if (!game.blockFinalized) {
+      const slotNow = Math.min(blk.slots - 1, Math.max(0, Math.floor((t - blk.start) / slotSec + 1e-6)));
+      if (slotNow !== game.slotIdx) {
+        if (game.slotIdx >= 0) finalizeSlot();
+        game.slotIdx = slotNow;
+        game._slotKey = blk.index + ':' + slotNow;
+      }
+      const fresh = game.demo ? true : (game.detected.time && performance.now() - game.detected.time < 420);
+      const w = fresh ? dt : 0;
       for (let i = 0; i < state.playerCount; i++) {
         const p = game.players[i];
-        const zm = game.zoneMatch[i] || { matched: false, score: 0 };
+        const zm = game.zoneMatch[i] || { matched: false, score: 0, pct: 0 };
         p.liveMatch = !!zm.matched;
-        if (zm.matched) {
-          p.acc.matchedTime += dt;
-          p.acc.streak += dt;
-          if (p.acc.streak > p.acc.bestStreak) p.acc.bestStreak = p.acc.streak;
-          if (zm.score > p.acc.maxConf) p.acc.maxConf = zm.score;
-        } else p.acc.streak = 0;
+        p.accPct = zm.pct || 0;
+        if (w > 0) { p.slot.acc += (zm.score || 0) * w; p.slot.w += w; }
         const panel = els.panels[i];
-        if (panel) panel.root.classList.toggle('matching', p.liveMatch);
+        if (panel) {
+          panel.root.classList.toggle('matching', p.liveMatch);
+          const txt = p.accPct + '%';
+          if (panel.acc && panel.acc.textContent !== txt) panel.acc.textContent = txt;
+        }
       }
       const frac = Math.min(1, Math.max(0, (t - blk.start) / (blk.end - blk.start)));
       els.poseTimerFill.style.width = (100 * (1 - frac)).toFixed(1) + '%';
     }
+    paintCoachDancers(t);
     els.hudProgressFill.style.width = Math.min(100, (t / dur) * 100).toFixed(1) + '%';
     els.hudTime.textContent = fmtTime(Math.min(t, dur)) + ' / ' + fmtTime(dur);
-    if (t >= dur - 0.01) finishGame('complete');
+    if (t >= dur - 0.01) {
+      if (!game.blockFinalized) finalizeSlot();
+      game.blockFinalized = true;
+      finishGame('complete');
+    }
   }
 
-  function gradeFor(acc, dur) {
-    const needPerfect = Math.min(0.7, Math.max(0.32, dur * 0.36));
-    const needGreat = Math.min(0.36, Math.max(0.17, dur * 0.19));
-    const needGood = 0.12;
-    if (acc.bestStreak >= needPerfect && acc.maxConf >= 0.68) return 'perfect';
-    if (acc.bestStreak >= needGreat) return 'great';
-    if (acc.bestStreak >= needGood || acc.matchedTime >= needGood) return 'good';
+  function gradeFromAccuracy(acc, coverage, diff) {
+    // Kid-friendly thresholds; coverage guards against missing camera frames
+    // (keeps kids from being punished for a dropped frame).
+    const cov = Math.min(1, coverage / 0.55);
+    const a = Math.max(0, Math.min(1, acc)) * (0.62 + 0.38 * cov) * (diff === 1 ? 1.06 : 1);
+    if (a >= GRADE_CUTS.perfect) return 'perfect';
+    if (a >= GRADE_CUTS.great) return 'great';
+    if (a >= GRADE_CUTS.good) return 'good';
+    if (a >= GRADE_CUTS.nice) return 'nice';
     return 'miss';
   }
 
-  function finalizeBlock() {
-    if (game.blockFinalized) return;
-    game.blockFinalized = true;
+  // Called at the end of every 2-beat slot (and on block / song end).
+  function finalizeSlot() {
     const blk = game.timeline.blocks[game.blockIdx];
-    const bdur = blk.end - blk.start;
-    const diffMult = 1 + ((game.song.difficulty || 2) - 1) * 0.15;
+    if (!blk) return;
+    const key = blk.index + ':' + Math.max(0, game.slotIdx);
+    if (game._finalizedKey === key) return;
+    game._finalizedKey = key;
+    const slotSec = (blk.beatSec || 60 / game.song.bpm) * 2;
+    const diff = game.song.difficulty || 2;
+    const diffMult = 1 + (diff - 1) * 0.15;
     for (let i = 0; i < state.playerCount; i++) {
       const p = game.players[i];
-      const grade = gradeFor(p.acc, bdur);
+      const coverage = p.slot.w / Math.max(0.01, slotSec);
+      const acc = p.slot.w > 0 ? p.slot.acc / p.slot.w : 0;
+      const grade = gradeFromAccuracy(acc, coverage, diff);
       const info = GRADE_INFO[grade];
       p.counts[grade]++;
       if (grade === 'miss') {
@@ -1345,10 +1412,11 @@
         p.score += Math.round(info.base * diffMult) + bonus;
       }
       p.lastGrade = grade;
+      p.lastAcc = Math.round(acc * 100);
       p.liveMatch = false;
+      p.slot = { acc: 0, w: 0 };
       onJudgment(i, grade);
     }
-    for (const panel of els.panels) if (panel) panel.root.classList.remove('matching');
     updateScorePanels();
   }
 
@@ -1373,7 +1441,7 @@
       void panel.root.offsetWidth;
       panel.root.classList.add('judge-pop');
     }
-    game.zoneFlash[i] = { grade, at: performance.now() };
+    game.zoneFlash[i] = { grade, at: performance.now(), pct: game.players[i].lastAcc };
     spawnParticles(i, grade);
     if (grade !== 'miss') playCue(grade);
   }
@@ -1386,7 +1454,7 @@
     const r = stageRect(cw, ch);
     const cx = r.dx + (r.dw * (i + 0.5)) / state.playerCount;
     const cy = r.dy + r.dh * 0.45;
-    const count = grade === 'perfect' ? 34 : grade === 'great' ? 22 : 12;
+    const count = grade === 'perfect' ? 34 : grade === 'great' ? 22 : grade === 'good' ? 12 : 8;
     const palette = ['#ffd60a', '#ff5fa2', '#2ec5ff', '#7c5cff', '#4ade80', '#ffffff'];
     for (let k = 0; k < count; k++) {
       const ang = Math.random() * Math.PI * 2;
@@ -1471,7 +1539,8 @@
 
   async function finishGame(reason) {
     if (game.phase !== 'playing' && game.phase !== 'paused') return;
-    if (game.phase === 'playing' && !game.blockFinalized) finalizeBlock();
+    if (!game.blockFinalized && game.slotIdx >= 0) finalizeSlot();
+    game.blockFinalized = true;
     const token = (game.finishToken = (game.finishToken || 0) + 1);
     game.phase = 'finishing';
     els.pauseOverlay.classList.add('hidden');
@@ -1560,13 +1629,13 @@
       row.innerHTML =
         `<div class="rank-medal">${state.playerCount === 1 ? '🌟' : (medals[rank] || '🎖️')}</div>` +
         `<div class="rank-main"><div class="rank-name"><span class="rank-badge">${PLAYER_COLORS[i].name}</span>${state.playerCount === 1 ? '오늘의 주인공!' : praiseWord(rank)}</div>` +
-        `<div class="rank-stats"><span>💖 PERFECT ${c.perfect}</span><span>✨ GREAT ${c.great}</span><span>👍 GOOD ${c.good}</span><span>💪 아쉬움 ${c.miss}</span><span>🔥 최고 ${p.maxCombo}콤보</span></div></div>` +
+        `<div class="rank-stats"><span>💖 PERFECT ${c.perfect}</span><span>✨ GREAT ${c.great}</span><span>👍 GOOD ${c.good}</span><span>✅ NICE ${c.nice || 0}</span><span>💪 아쉬움 ${c.miss}</span><span>🔥 최고 ${p.maxCombo}콤보</span></div></div>` +
         `<div class="rank-score">${fmtNum(p.score)}<small>점</small></div>`;
       els.podium.appendChild(row);
     });
-    const total = Math.max(1, game.timeline.blocks.length);
+    const total = Math.max(1, game.players.reduce((s, p) => s + p.counts.perfect + p.counts.great + p.counts.good + p.counts.nice + p.counts.miss, 0) / Math.max(1, game.players.length));
     const best = ranked[0].p;
-    const ratio = (best.counts.perfect + best.counts.great * 0.7 + best.counts.good * 0.4) / total;
+    const ratio = (best.counts.perfect + best.counts.great * 0.7 + best.counts.good * 0.4 + (best.counts.nice || 0) * 0.2) / total;
     els.resultPraise.textContent =
       ratio >= 0.8 ? '춤신춤왕! 🏆 온몸이 음악이에요!' :
       ratio >= 0.6 ? '완전 멋져요! 🌟 박자 감각 최고!' :
@@ -1693,25 +1762,8 @@
   }
 
   function drawDemoZones(ctx, r, ts) {
-    const blk = game.timeline && game.timeline.blocks[game.blockIdx];
-    if (!blk) return;
-    const emoji = DP.poses.POSE_BY_ID[blk.poseId].emoji;
-    for (let i = 0; i < state.playerCount; i++) {
-      const cx = r.dx + (r.dw * (i + 0.5)) / state.playerCount;
-      const cy = r.dy + r.dh * 0.56;
-      const rad = Math.min(r.dw / state.playerCount, r.dh) * 0.28;
-      const pulse = 1 + Math.sin(ts / 180 + i) * 0.06;
-      ctx.save();
-      ctx.globalAlpha = 0.9;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(10, rad * pulse));
-      g.addColorStop(0, PLAYER_COLORS[i].hex + 'aa'); g.addColorStop(1, PLAYER_COLORS[i].hex + '00');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(cx, cy, Math.max(10, rad * pulse), 0, Math.PI * 2); ctx.fill();
-      ctx.font = `${Math.round(rad * 0.9)}px sans-serif`;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(emoji, cx, cy);
-      ctx.restore();
-    }
+    // Kept for reference only: demo mode now draws real dancing skeletons (game.demoLms).
+    void ctx; void r; void ts;
   }
 
   function drawParticles(ctx, ts) {
@@ -1806,7 +1858,19 @@
       }
       if (clipVideo) ctx.restore();
     } else {
-      drawDemoZones(ctx, r, ts);
+      // Demo mode: the demo skeletons really dance along with the coach routine.
+      const dlms = game.demoLms || [];
+      const clipVideo = r.hasVideo;
+      if (clipVideo) {
+        const vx = Math.max(0, r.dx), vy = Math.max(0, r.dy);
+        const vw = Math.max(0, Math.min(cw, r.dx + r.dw) - vx);
+        const vh = Math.max(0, Math.min(ch, r.dy + r.dh) - vy);
+        ctx.save(); ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
+      }
+      for (let i = 0; i < n; i++) {
+        if (dlms[i]) drawSkeleton(ctx, dlms[i], r, PLAYER_COLORS[i].hex, 4.2);
+      }
+      if (clipVideo) ctx.restore();
     }
     // judgment stamp text near each zone
     const now = performance.now();
@@ -1814,11 +1878,11 @@
       const f = game.zoneFlash[i];
       if (!f) continue;
       const age = now - f.at;
-      if (age > 850) continue;
+      if (age > 1100) continue;
       const info = GRADE_INFO[f.grade];
       const cx = r.dx + (r.dw * (i + 0.5)) / n;
       const cy = r.dy + r.dh * 0.3;
-      const prog = age / 850;
+      const prog = age / 1100;
       const scale = prog < 0.2 ? 0.6 + (prog / 0.2) * 0.6 : 1.1 - prog * 0.15;
       ctx.save();
       ctx.globalAlpha = prog > 0.7 ? 1 - (prog - 0.7) / 0.3 : 1;
@@ -1830,6 +1894,15 @@
       ctx.strokeText(info.label, 0, 0);
       ctx.fillStyle = info.color;
       ctx.fillText(info.label, 0, 0);
+      if (f.pct != null) {
+        const py = Math.round(Math.min(34, Math.max(18, cw / 22)));
+        ctx.font = `800 ${Math.round(Math.min(28, Math.max(15, cw / 34)))}px "Noto Sans KR", sans-serif`;
+        ctx.lineWidth = 5;
+        const accTxt = `정확도 ${f.pct}%`;
+        ctx.strokeText(accTxt, 0, py);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(accTxt, 0, py);
+      }
       ctx.restore();
     }
     drawParticles(ctx, ts);
@@ -1901,8 +1974,8 @@
     if (state.screen !== 'stage') return;
     if (game.phase === 'playing') {
       runDetection();
-      updateZones();
       const t = musicTime();
+      updateZones(t);
       updateGame(t);
       if (state.screen !== 'stage' || game.phase !== 'playing') { renderStage(ts); return; }
     } else if (game.phase === 'ready') {
@@ -1950,6 +2023,12 @@
       showReadyOverlay,
       hideReadyOverlay,
       updateZoneOverlayLayout,
+      updateZones,
+      updateGame,
+      paintCoachDancers,
+      finalizeSlot,
+      gradeFromAccuracy,
+      demoLandmarksFor,
       synth,
       DETECT_INTERVAL_MS,
       PRERENDER_SAMPLE_RATE,
