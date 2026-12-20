@@ -328,197 +328,706 @@
     }
   }
 
-  // ------------------------------------------------------ cartoon dancers
-  // 3D-ish idol-style cartoon dancer built from the same joints.
-  // 1P sky blue / 2P hot pink / 3P gold yellow.
+  // ------------------------------------------------------ idol dancers (v2)
+  // Stylized 3D-ish virtual idol dancers. Every character is a persistent SVG
+  // rig: parts (torso, limbs, head, hair, cloth) are groups posed with
+  // transforms, so live coaches can be animated at a full 60fps by updating a
+  // handful of attributes per frame (no innerHTML re-parse).
+  // 1P mint·sky-blue K-POP · 2P coral·pink idol · 3P gold·purple street.
   const PALETTES = [
     {
-      name: '1P', main: '#2ec5ff', light: '#c7f2ff', dark: '#0872b8', deep: '#064e85',
-      accent: '#ffd60a', shorts: '#213a8c', shortsLight: '#3f63d6',
-      hair: '#3b2a63', hairLight: '#6a52a8',
+      name: '1P', main: '#38c8ff', main2: '#4ff0cf', light: '#e3fbff', mid: '#8fe6ff', dark: '#0b8fd6', deep: '#07518f',
+      accent: '#ffe45c', accent2: '#ff7db8',
+      bottom: '#1d46a8', bottomLight: '#4b7bff', bottomDark: '#122b72',
+      hair: '#23366f', hairLight: '#4d74c9', hairHi: '#9fe4ff', hairDark: '#16224a',
+      skin: '#ffd9be', skinLight: '#fff1e3', skinShade: '#e8a882', iris: '#28c0ff', irisDark: '#0b4c86',
+      mouth: '#b3305a', tongue: '#ff9db0', blush: '#ff86a6',
+      shoe: '#ffffff', shoeAccent: '#38c8ff',
     },
     {
-      name: '2P', main: '#ff4fa3', light: '#ffc9e3', dark: '#b0125e', deep: '#7c0a44',
-      accent: '#ffe066', shorts: '#5a1f7a', shortsLight: '#8d3fb5',
-      hair: '#4a2340', hairLight: '#7d4270',
+      name: '2P', main: '#ff5fa0', main2: '#ff9678', light: '#ffe4ec', mid: '#ffa6c4', dark: '#d42a6b', deep: '#8c1247',
+      accent: '#ffe066', accent2: '#7fe9ff',
+      bottom: '#ff4fa3', bottomLight: '#ff92c4', bottomDark: '#c41d75',
+      hair: '#6d2749', hairLight: '#b95080', hairHi: '#ffc1dd', hairDark: '#42142d',
+      skin: '#ffe0cb', skinLight: '#fff4ec', skinShade: '#eeaa8f', iris: '#ff5fa2', irisDark: '#8c134c',
+      mouth: '#b52e58', tongue: '#ff9cb0', blush: '#ff8aa1',
+      shoe: '#fff8fb', shoeAccent: '#ff5fa0',
     },
     {
-      name: '3P', main: '#ffc61a', light: '#fff2b0', dark: '#b57c00', deep: '#7d5400',
-      accent: '#ff5fa2', shorts: '#22306f', shortsLight: '#4055a8',
-      hair: '#2f2a4a', hairLight: '#57517e',
+      name: '3P', main: '#ffc21a', main2: '#ffdd5c', light: '#fff6c9', mid: '#ffe580', dark: '#c98a00', deep: '#7d4c00',
+      accent: '#8f5bff', accent2: '#ff7fd0',
+      bottom: '#5b34c9', bottomLight: '#8a63ea', bottomDark: '#341a86',
+      hair: '#37296b', hairLight: '#6a52b8', hairHi: '#ffd968', hairDark: '#1f1645',
+      skin: '#f7caa4', skinLight: '#ffe8d3', skinShade: '#d89b6d', iris: '#ffb020', irisDark: '#7d4a00',
+      mouth: '#a83c36', tongue: '#ff9d8f', blush: '#ff9377',
+      shoe: '#fffdf4', shoeAccent: '#8f5bff',
     },
   ];
-  const INK = '#28133f';
-  const SKIN = '#ffd3b2';
-  let uidCounter = 0;
+  const INK = '#2a1240';
+  const IDOL_VIEWBOX = '-4 -26 128 182';
+  const LEG_LEN = 28.5, ARM_LEN = 19.5;
+  let idolDefsDone = false;
 
-  const f1 = (n) => n.toFixed(1);
+  const f1 = (n) => (Math.round(n * 10) / 10).toFixed(1);
   const lerpP = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
   const addP = (p, dx, dy) => ({ x: p.x + dx, y: p.y + dy });
   const midP = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const pathOf = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + f1(p.x) + ' ' + f1(p.y)).join(' ');
 
-  function capsule(pts, w, color, hlAlpha) {
-    const d = pathOf(pts);
-    let s =
-      `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${f1(w + 3.2)}" stroke-linecap="round" stroke-linejoin="round"/>` +
-      `<path d="${d}" fill="none" stroke="${color}" stroke-width="${f1(w)}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    if (hlAlpha) {
-      s += `<path d="${d}" transform="translate(-0.8 -1.1)" fill="none" stroke="#fff" stroke-opacity="${hlAlpha}" stroke-width="${f1(w * 0.3)}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    }
-    return s;
+  // Gradients shared by every idol SVG (defined once in a hidden SVG in <body>).
+  function ensureIdolDefs() {
+    if (idolDefsDone || typeof document === 'undefined' || !document.body) return;
+    idolDefsDone = true;
+    if (document.getElementById('dpi-idol-defs')) return;
+    const defs = [];
+    PALETTES.forEach((p, i) => {
+      defs.push(
+        `<radialGradient id="dpi-skin-${i}" cx="0.36" cy="0.28" r="0.88"><stop offset="0" stop-color="${p.skinLight}"/><stop offset="0.55" stop-color="${p.skin}"/><stop offset="1" stop-color="${p.skinShade}"/></radialGradient>`,
+        `<linearGradient id="dpi-top-${i}" x1="0.12" y1="0" x2="0.86" y2="1"><stop offset="0" stop-color="${p.light}"/><stop offset="0.32" stop-color="${p.main2}"/><stop offset="0.62" stop-color="${p.main}"/><stop offset="1" stop-color="${p.dark}"/></linearGradient>`,
+        `<linearGradient id="dpi-bot-${i}" x1="0.15" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="${p.bottomLight}"/><stop offset="0.55" stop-color="${p.bottom}"/><stop offset="1" stop-color="${p.bottomDark}"/></linearGradient>`,
+        `<linearGradient id="dpi-hair-${i}" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="${p.hairLight}"/><stop offset="0.48" stop-color="${p.hair}"/><stop offset="1" stop-color="${p.hairDark}"/></linearGradient>`,
+        `<linearGradient id="dpi-hairback-${i}" x1="0" y1="0" x2="0.85" y2="1"><stop offset="0" stop-color="${p.hairLight}"/><stop offset="0.55" stop-color="${p.hair}"/><stop offset="1" stop-color="${p.hairDark}"/></linearGradient>`,
+        `<radialGradient id="dpi-iris-${i}" cx="0.4" cy="0.32" r="0.78"><stop offset="0" stop-color="#ffffff"/><stop offset="0.32" stop-color="${p.mid}"/><stop offset="0.7" stop-color="${p.iris}"/><stop offset="1" stop-color="${p.irisDark}"/></radialGradient>`,
+        `<radialGradient id="dpi-ball-${i}" cx="0.35" cy="0.3" r="0.82"><stop offset="0" stop-color="${p.light}"/><stop offset="0.55" stop-color="${p.main}"/><stop offset="1" stop-color="${p.dark}"/></radialGradient>`
+      );
+    });
+    defs.push(
+      `<radialGradient id="dpi-shadow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#160830" stop-opacity=".46"/><stop offset="0.62" stop-color="#160830" stop-opacity=".24"/><stop offset="1" stop-color="#160830" stop-opacity="0"/></radialGradient>`,
+      `<linearGradient id="dpi-gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff4ad"/><stop offset="0.5" stop-color="#ffd23e"/><stop offset="1" stop-color="#e09a00"/></linearGradient>`,
+      `<radialGradient id="dpi-heart" cx="0.36" cy="0.3" r="0.85"><stop offset="0" stop-color="#ffb8dc"/><stop offset="0.55" stop-color="#ff4f9e"/><stop offset="1" stop-color="#c4146a"/></radialGradient>`
+    );
+    const host = document.createElement('div');
+    host.id = 'dpi-idol-defs';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
+    host.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" focusable="false"><defs>${defs.join('')}</defs></svg>`;
+    document.body.appendChild(host);
   }
 
+  // ------------------------------------------------ idol part artwork
+  function hairBackSVG(idx, p) {
+    const base = `<path d="M -13.4 -1.5 C -14 -10.6 -7.6 -16.2 0 -16.2 C 7.6 -16.2 14 -10.6 13.4 -1.5 L 13.2 3.4 Q 0 7.6 -13.2 3.4 Z" fill="url(#dpi-hairback-${idx})" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`;
+    if (idx === 0) {
+      // Long high ponytail with sky-blue highlights and a gold hair ring.
+      return base +
+        `<path d="M 5.5 -14.5 C 12 -18 20.5 -12.5 22 -1.5 C 23.4 9.5 19 21 13.5 30.5 C 16.5 20 16 10 11 4 C 8.5 0.8 6 -4.5 5.5 -14.5 Z" fill="url(#dpi-hairback-0)" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>` +
+        `<path d="M 10 -12.4 C 15 -11.6 19 -6.4 19.4 0.6 C 19.8 7 18.2 14 15.8 21" fill="none" stroke="${p.hairHi}" stroke-width="2" stroke-linecap="round" opacity=".85"/>` +
+        `<path d="M 8 -6 C 11 0.5 13 8 12.5 17" fill="none" stroke="${p.hairDark}" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>` +
+        `<ellipse cx="6.2" cy="-13.6" rx="3.8" ry="2.5" transform="rotate(26 6.2 -13.6)" fill="url(#dpi-gold)" stroke="${INK}" stroke-width="1.3"/>`;
+    }
+    if (idx === 1) {
+      // Twin tails with yellow scrunchies.
+      const tail = (sign) => {
+        const x = (v) => f1(sign * v);
+        return `<path d="M ${x(11.5)} -8.5 C ${x(19)} -10.4 ${x(24.5)} -3.4 ${x(23.4)} 5.4 C ${x(22.4)} 14 ${x(17.4)} 21.4 ${x(12.2)} 27.4 C ${x(14.4)} 19 ${x(15)} 10.5 ${x(13.6)} 3.4 C ${x(13)} -0.4 ${x(12.4)} -4.4 ${x(11.5)} -8.5 Z" fill="url(#dpi-hairback-1)" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>` +
+          `<path d="M ${x(15.4)} -7.2 C ${x(20)} -5.2 ${x(21.8)} 1.4 ${x(20.6)} 8.4 C ${x(19.8)} 13.6 ${x(17.6)} 18.6 ${x(15)} 22.2" fill="none" stroke="${p.hairHi}" stroke-width="1.8" stroke-linecap="round" opacity=".85"/>` +
+          `<ellipse cx="${x(12.6)}" cy="-7.8" rx="3.4" ry="2.9" fill="${p.accent}" stroke="${INK}" stroke-width="1.4"/>`;
+      };
+      return base + tail(-1) + tail(1);
+    }
+    // Short street-style back hair with spiky nape tufts.
+    return base +
+      `<path d="M -12.4 1.2 L -14.2 6.6 L -8.8 4.4 Z" fill="url(#dpi-hairback-2)" stroke="${INK}" stroke-width="1.4" stroke-linejoin="round"/>` +
+      `<path d="M 12.4 1.2 L 14.2 6.6 L 8.8 4.4 Z" fill="url(#dpi-hairback-2)" stroke="${INK}" stroke-width="1.4" stroke-linejoin="round"/>` +
+      `<path d="M 0 3.6 L -1.8 8.6 L 1.8 8.6 Z" fill="url(#dpi-hairback-2)" stroke="${INK}" stroke-width="1.2" stroke-linejoin="round"/>`;
+  }
+
+  function headFaceSVG(idx, p) {
+    const earring = idx === 2
+      ? `<circle cx="13.2" cy="4.8" r="1.9" fill="none" stroke="${p.main}" stroke-width="1.6"/>`
+      : '';
+    return `<circle cx="-11.4" cy="1.4" r="2.7" fill="${p.skin}" stroke="${INK}" stroke-width="1.6"/>` +
+      `<circle cx="11.4" cy="1.4" r="2.7" fill="${p.skin}" stroke="${INK}" stroke-width="1.6"/>` +
+      `<path d="M -11.9 0.6 Q -10.8 1.6 -11.3 2.7 M 11.9 0.6 Q 10.8 1.6 11.3 2.7" fill="none" stroke="${p.skinShade}" stroke-width="1" stroke-linecap="round"/>` +
+      earring +
+      `<path d="M -11.4 -2.2 C -11.4 -9.6 -6.4 -13.2 0 -13.2 C 6.4 -13.2 11.4 -9.6 11.4 -2.2 C 11.4 4.4 8 9.9 3.3 12.6 C 1.8 13.5 -1.8 13.5 -3.3 12.6 C -8 9.9 -11.4 4.4 -11.4 -2.2 Z" fill="url(#dpi-skin-${idx})" stroke="${INK}" stroke-width="1.9" stroke-linejoin="round"/>` +
+      `<path d="M 10.5 -1.4 C 10.8 4.4 7.6 9.5 3 12.2 C 5.4 8 6.5 3 6.4 -2.2 Z" fill="${p.skinShade}" opacity=".2"/>` +
+      `<ellipse cx="-7.4" cy="5.7" rx="2.9" ry="1.7" fill="${p.blush}" opacity=".5"/>` +
+      `<ellipse cx="7.4" cy="5.7" rx="2.9" ry="1.7" fill="${p.blush}" opacity=".5"/>` +
+      `<path d="M -0.6 3.6 Q 0.2 4.5 1 3.7" fill="none" stroke="${p.skinShade}" stroke-width="1.1" stroke-linecap="round"/>`;
+  }
+
+  function exprSVG(idx, p, kind, hideAttr) {
+    const openEye = (cx, dir) =>
+      `<ellipse cx="${f1(cx)}" cy="0.9" rx="3.1" ry="3.7" fill="#ffffff" stroke="${INK}" stroke-width="1.1"/>` +
+      `<circle cx="${f1(cx + 0.15)}" cy="1.05" r="2.55" fill="url(#dpi-iris-${idx})"/>` +
+      `<circle cx="${f1(cx + 0.15)}" cy="1.1" r="1.15" fill="#1a0b2e"/>` +
+      `<circle cx="${f1(cx - 0.85)}" cy="0.0" r="0.95" fill="#ffffff"/>` +
+      `<circle cx="${f1(cx + 1.05)}" cy="2.05" r="0.5" fill="#ffffff" fill-opacity=".9"/>` +
+      `<path d="M ${f1(cx - 3.4)} -0.5 Q ${f1(cx)} -4.4 ${f1(cx + 3.4)} -0.5" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/>` +
+      `<path d="M ${f1(cx + dir * 3.1)} -1.4 L ${f1(cx + dir * 4.5)} -2.3" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>`;
+    const arcEye = (cx, dir) =>
+      `<path d="M ${f1(cx - 3.4)} 2.0 Q ${f1(cx)} -2.8 ${f1(cx + 3.4)} 2.0" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>` +
+      `<path d="M ${f1(cx + dir * 3.1)} 1.0 L ${f1(cx + dir * 4.5)} 0.2" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>`;
+    const lidEye = (cx) =>
+      `<path d="M ${f1(cx - 3.2)} 1.2 Q ${f1(cx)} 3.2 ${f1(cx + 3.2)} 1.2" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/>`;
+    const brow = (raised) =>
+      `<path d="M -7.4 ${raised ? -5.4 : -4.4} Q -4.9 ${raised ? -7.0 : -5.8} -2.4 ${raised ? -5.4 : -4.6}" fill="none" stroke="${p.hairDark}" stroke-width="1.35" stroke-linecap="round"/>` +
+      `<path d="M 7.4 ${raised ? -5.4 : -4.4} Q 4.9 ${raised ? -7.0 : -5.8} 2.4 ${raised ? -5.4 : -4.6}" fill="none" stroke="${p.hairDark}" stroke-width="1.35" stroke-linecap="round"/>`;
+    let s = '';
+    if (kind === 'smile') {
+      s = brow(false) + openEye(-4.9, -1) + openEye(4.9, 1) +
+        `<path d="M -2.6 7.2 Q 0 9.8 2.6 7.2" fill="none" stroke="${p.mouth}" stroke-width="1.7" stroke-linecap="round"/>`;
+    } else if (kind === 'happy') {
+      s = brow(true) + arcEye(-4.9, -1) + arcEye(4.9, 1) +
+        `<path d="M -3.5 6.8 Q 0 12.8 3.5 6.8 Z" fill="${p.mouth}" stroke="${INK}" stroke-width="1" stroke-linejoin="round"/>` +
+        `<ellipse cx="0" cy="10.2" rx="1.9" ry="0.85" fill="${p.tongue}"/>`;
+    } else if (kind === 'wink') {
+      s = brow(true) + openEye(-4.9, -1) + arcEye(4.9, 1) +
+        `<path d="M -2.8 7.0 Q 0 11.6 2.8 7.0 Q 0 7.8 -2.8 7.0 Z" fill="${p.mouth}" stroke="${INK}" stroke-width=".9" stroke-linejoin="round"/>`;
+    } else {
+      s = brow(false) + lidEye(-4.9) + lidEye(4.9) +
+        `<path d="M -2.4 7.4 Q 0 9.6 2.4 7.4" fill="none" stroke="${p.mouth}" stroke-width="1.6" stroke-linecap="round"/>`;
+    }
+    return `<g data-ex="${kind}"${hideAttr}>${s}</g>`;
+  }
+
+  function hairFrontSVG(idx, p) {
+    if (idx === 0) {
+      // Airy see-through bangs, side locks, sky gloss and a gold star pin.
+      return `<path d="M -12.4 -1.2 C -12.8 -10 -7 -15.2 0 -15.2 C 7.2 -15.2 12.8 -10 12.4 -1.2 C 11.4 -4.2 9.8 -6.4 8.2 -5 C 7.2 -7.6 5.2 -8.4 3.6 -5.8 C 2.2 -8 0 -8.2 -1.2 -5.4 C -2.8 -7.8 -5.6 -7.2 -6.8 -4.6 C -8.4 -5.8 -10.8 -4 -12.4 -1.2 Z" fill="url(#dpi-hair-0)" stroke="${INK}" stroke-width="1.9" stroke-linejoin="round"/>` +
+        `<path d="M -12.2 -2.8 C -13.4 1.6 -13 6 -11.2 9.4 C -11.6 5.4 -11.2 1.8 -10.2 -1.2 Z" fill="url(#dpi-hair-0)" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>` +
+        `<path d="M 12.2 -2.8 C 13.4 1.6 13 6 11.2 9.4 C 11.6 5.4 11.2 1.8 10.2 -1.2 Z" fill="url(#dpi-hair-0)" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>` +
+        `<path d="M -8.2 -10.2 Q -3.4 -14.4 2.6 -13.8" fill="none" stroke="${p.hairHi}" stroke-width="2" stroke-linecap="round" opacity=".9"/>` +
+        `<path d="M 6 -12.8 Q 8.8 -11.2 10.4 -8.8" fill="none" stroke="${p.hairHi}" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>` +
+        `<path transform="translate(-8.2 -7.4) scale(0.95)" d="M 0 -3.4 L 1 -1.1 L 3.4 -0.9 L 1.5 0.7 L 2.2 3.2 L 0 1.8 L -2.2 3.2 L -1.5 0.7 L -3.4 -0.9 L -1 -1.1 Z" fill="url(#dpi-gold)" stroke="${INK}" stroke-width=".9" stroke-linejoin="round"/>`;
+    }
+    if (idx === 1) {
+      // Full straight bangs with heart parting, curled side locks and a heart pin.
+      return `<path d="M -12.4 0.2 C -12.8 -9.8 -7 -15.4 0 -15.4 C 7.2 -15.4 12.8 -9.8 12.4 0.2 C 11.4 -1.2 10.6 -2.4 10.2 -4.4 C 9.2 -3.4 8 -4 7.2 -5.8 C 6.2 -3.8 5 -3.8 4.2 -6 C 3 -3.6 1.8 -3.6 1 -6.4 C 0 -3.8 -1.2 -3.8 -2.2 -6 C -3.2 -3.6 -4.4 -3.6 -5.4 -6 C -6.4 -3.8 -7.6 -3.8 -8.4 -5.6 C -9.6 -3.4 -11 -2 -12.4 0.2 Z" fill="url(#dpi-hair-1)" stroke="${INK}" stroke-width="1.9" stroke-linejoin="round"/>` +
+        `<path d="M -12.4 -1.6 C -14.2 2.6 -14 7.4 -12.2 11.2 C -12.6 6.6 -12 2.6 -10.8 -1 Z" fill="url(#dpi-hair-1)" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>` +
+        `<path d="M 12.4 -1.6 C 14.2 2.6 14 7.4 12.2 11.2 C 12.6 6.6 12 2.6 10.8 -1 Z" fill="url(#dpi-hair-1)" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>` +
+        `<path d="M -8.4 -10 Q -3.2 -14.6 3 -14" fill="none" stroke="${p.hairHi}" stroke-width="2" stroke-linecap="round" opacity=".9"/>` +
+        `<path d="M 6.4 -13 Q 9.2 -11.2 10.6 -8.4" fill="none" stroke="${p.hairHi}" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>` +
+        `<g transform="translate(8.4 -7.4)"><path transform="scale(0.62)" d="M 0 5.2 C -5.6 -2.8 -14 2 0 13.4 C 14 2 5.6 -2.8 0 5.2 Z" fill="${p.accent}" stroke="${INK}" stroke-width="1.4"/></g>`;
+    }
+    // Side-swept street bangs with a gold headband.
+    return `<path d="M -12.6 -0.4 C -13 -10.4 -6.6 -15.6 0.6 -15.4 C 8 -15.4 13.2 -10 12.8 -0.6 C 11.2 -5 8.2 -7.6 3.6 -8.8 C 0.4 -9.8 -4 -8.6 -6.8 -5.8 C -9 -3.8 -10.8 -2.2 -12.6 -0.4 Z" fill="url(#dpi-hair-2)" stroke="${INK}" stroke-width="1.9" stroke-linejoin="round"/>` +
+      `<path d="M 4.6 -9.8 L 10.4 -3.2 L 7.4 -7.4 Z" fill="url(#dpi-hair-2)" stroke="${INK}" stroke-width="1.5" stroke-linejoin="round"/>` +
+      `<path d="M -7.6 -10.6 Q -1.6 -15 5 -13.6" fill="none" stroke="${p.hairHi}" stroke-width="2.1" stroke-linecap="round" opacity=".9"/>` +
+      `<path d="M -12.6 -5.4 Q 0 -17.6 12.6 -5.4" fill="none" stroke="${INK}" stroke-width="4.4" stroke-linecap="round"/>` +
+      `<path d="M -12.6 -5.4 Q 0 -17.6 12.6 -5.4" fill="none" stroke="url(#dpi-gold)" stroke-width="2.8" stroke-linecap="round"/>` +
+      `<path d="M -8.2 -11.6 Q -3.6 -15 1.6 -14.8" fill="none" stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity=".8"/>`;
+  }
+
+  function torsoSVG(idx, p) {
+    const neck = `<path d="M 0 -34 L 0 -45.5" fill="none" stroke="${INK}" stroke-width="8.8" stroke-linecap="round"/>` +
+      `<path d="M 0 -34 L 0 -45.5" fill="none" stroke="${p.skinShade}" stroke-width="6.4" stroke-linecap="round"/>` +
+      `<path d="M -0.7 -35 L -0.7 -44.5" fill="none" stroke="${p.skin}" stroke-width="4.2" stroke-linecap="round"/>` +
+      `<path d="M -3.2 -37.6 Q 0 -40.2 3.2 -37.6" fill="none" stroke="${p.skinShade}" stroke-width="1.2" stroke-linecap="round" opacity=".7"/>`;
+    if (idx === 0) {
+      return neck +
+        `<path d="M -12.6 -36.2 Q -11.6 -40.6 -4.8 -40 L 4.8 -40 Q 11.6 -40.6 12.6 -36.2 L 9.9 -22 Q 8.6 -6 6.2 2.2 L -6.2 2.2 Q -8.6 -6 -9.9 -22 Z" fill="url(#dpi-top-0)" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M 12.2 -35.6 L 9.6 -22 Q 8.3 -6 6 2 L 2.4 2 Q 4.6 -8 5.4 -22 Q 6.2 -32 7 -39 Z" fill="${p.deep}" opacity=".22"/>` +
+        `<path d="M -9.8 -33 Q -8 -36 -4.6 -36.4" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".65"/>` +
+        `<path d="M -5 -40 Q 0 -32.8 5 -40" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>` +
+        `<path d="M -9.4 -28.4 L 0 -31.2 L 9.4 -28.4" fill="none" stroke="${p.main2}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` +
+        `<path d="M -9.2 -24.8 L 9.2 -24.8" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>` +
+        `<text x="0" y="-11.4" text-anchor="middle" font-family="Jua, 'Noto Sans KR', sans-serif" font-size="15" font-weight="900" fill="#ffffff" stroke="${p.dark}" stroke-width="0.8">1</text>` +
+        `<path d="M -6.2 -1 Q 0 0.8 6.2 -1" fill="none" stroke="${p.dark}" stroke-width="1.6" stroke-linecap="round" opacity=".8"/>`;
+    }
+    if (idx === 1) {
+      return neck +
+        `<path d="M -12.4 -36.4 Q 0 -41 12.4 -36.4 L 9.5 -20 Q 8.3 -6 6 1.6 L -6 1.6 Q -8.3 -6 -9.5 -20 Z" fill="url(#dpi-top-1)" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>` +
+        `<path d="M 12 -36 L 9.2 -20 Q 8 -6 5.8 1.6 L 2.2 1.6 Q 4.4 -8 5.2 -21 Q 5.9 -31 6.8 -39.4 Z" fill="${p.deep}" opacity=".2"/>` +
+        `<path d="M -9.6 -32.6 Q -7.6 -36 -4 -36.4" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" opacity=".6"/>` +
+        `<path d="M -6.6 -38.6 Q 0 -30 6.6 -38.6" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round"/>` +
+        `<path transform="translate(0 -17.6) scale(0.72)" d="M 0 5.2 C -5.6 -2.8 -14 2 0 13.4 C 14 2 5.6 -2.8 0 5.2 Z" fill="#ffffff" stroke="${p.dark}" stroke-width="1.6" stroke-linejoin="round"/>` +
+        `<path d="M -6.2 -1.2 Q 0 0.6 6.2 -1.2" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" opacity=".9"/>` +
+        `<g transform="translate(-5.4 -37.2)"><path d="M 0 0 L -4 -2.2 L -4 2.2 Z M 0 0 L 4 -2.2 L 4 2.2 Z" fill="${p.accent}" stroke="${INK}" stroke-width="1"/><circle r="1.4" fill="${p.accent}"/></g>`;
+    }
+    return neck +
+      `<path d="M -9 -37.4 Q 0 -46.6 9 -37.4 Q 4.4 -41.4 0 -41.4 Q -4.4 -41.4 -9 -37.4 Z" fill="${p.accent}" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>` +
+      `<path d="M -13.6 -34.8 Q -12.6 -40.4 -4.6 -40 L 4.6 -40 Q 12.6 -40.4 13.6 -34.8 L 11.6 -16 Q 10.8 -1.6 8.8 3 L -8.8 3 Q -10.8 -1.6 -11.6 -16 Z" fill="url(#dpi-top-2)" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>` +
+      `<path d="M 13.2 -34 L 11.2 -16 Q 10.4 -2 8.6 3 L 4.2 3 Q 6.4 -8 7.2 -21 Q 7.8 -32 8.4 -39.4 Z" fill="${p.deep}" opacity=".24"/>` +
+      `<path d="M -13 -24 L 11.6 -30.6" fill="none" stroke="${p.accent}" stroke-width="3.4" stroke-linecap="round"/>` +
+      `<path d="M -12.2 -19 L 10.4 -25.4" fill="none" stroke="#ffffff" stroke-width="1.4" stroke-linecap="round" opacity=".85"/>` +
+      `<text x="0" y="-10.8" text-anchor="middle" font-family="Jua, 'Noto Sans KR', sans-serif" font-size="16" font-weight="900" fill="${p.main2}" stroke="${p.bottomDark}" stroke-width="0.9">3</text>` +
+      `<path d="M -3.2 -37.6 L -3.8 -27.4 M 3.2 -37.6 L 3.8 -27.4" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round"/>` +
+      `<circle cx="-3.8" cy="-26.8" r="1.2" fill="${p.accent}"/><circle cx="3.8" cy="-26.8" r="1.2" fill="${p.accent}"/>` +
+      `<path d="M -8.9 1.4 Q 0 3 8.9 1.4" fill="none" stroke="${p.accent}" stroke-width="2" stroke-linecap="round"/>`;
+  }
+
+  function clothSVG(idx, p) {
+    if (idx === 0) {
+      // Pleated sky-blue skirt with white hem trim and mint belt.
+      return `<path d="M -7.8 -2.6 L 7.8 -2.6 L 11.6 9.4 Q 5.6 12.4 0 11.4 Q -5.6 12.4 -11.6 9.4 Z" fill="url(#dpi-bot-0)" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>` +
+        `<path d="M -3.8 -1.4 L -5.6 10.6 M 0 -1.6 L 0 11.2 M 3.8 -1.4 L 5.6 10.6" fill="none" stroke="${p.bottomDark}" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>` +
+        `<path d="M -10.2 8.6 Q 0 12.6 10.2 8.6" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>` +
+        `<rect x="-8.2" y="-4.4" width="16.4" height="3.2" rx="1.6" fill="${p.light}" stroke="${INK}" stroke-width="1.2"/>` +
+        `<circle cx="0" cy="-2.8" r="1.9" fill="url(#dpi-gold)" stroke="${INK}" stroke-width=".9"/>`;
+    }
+    if (idx === 1) {
+      // Coral flared skort with a gold heart buckle.
+      return `<path d="M -7.8 -2.6 L 7.8 -2.6 L 10.8 8.2 Q 0 11.8 -10.8 8.2 Z" fill="url(#dpi-bot-1)" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>` +
+        `<path d="M -9.4 7.2 Q 0 10.4 9.4 7.2" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>` +
+        `<rect x="-8.2" y="-4.4" width="16.4" height="3.2" rx="1.6" fill="${p.bottomDark}" stroke="${INK}" stroke-width="1.2"/>` +
+        `<path transform="translate(0 -2.9) scale(0.36)" d="M 0 5.2 C -5.6 -2.8 -14 2 0 13.4 C 14 2 5.6 -2.8 0 5.2 Z" fill="url(#dpi-gold)" stroke="${INK}" stroke-width="2.6"/>`;
+    }
+    // Purple belt with a gold buckle, a beaded gold chain and an accent strap.
+    return `<path d="M 7.2 -0.6 Q 12.4 5.2 7.2 11.2 Q 3.8 15.4 6.4 20.2" fill="none" stroke="${p.main}" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="0.1 3.4"/>` +
+      `<rect x="-8.6" y="-3.8" width="17.2" height="4.4" rx="2.2" fill="${p.bottomDark}" stroke="${INK}" stroke-width="1.4"/>` +
+      `<rect x="-2" y="-4.2" width="4" height="5.2" rx="1.3" fill="url(#dpi-gold)" stroke="${INK}" stroke-width=".9"/>` +
+      `<path d="M -11.6 1 Q -8.4 4.2 -10.6 8.6" fill="none" stroke="${p.accent2}" stroke-width="2" stroke-linecap="round"/>`;
+  }
+
+  function thighSVG(idx, p) {
+    if (idx === 0) {
+      return `<path d="M 0 0 L 0 11" fill="none" stroke="${INK}" stroke-width="12.4" stroke-linecap="round"/>` +
+        `<path d="M 0 0 L 0 11" fill="none" stroke="${p.bottom}" stroke-width="9.8" stroke-linecap="round"/>` +
+        `<path d="M 0 10 L 0 28.5" fill="none" stroke="${INK}" stroke-width="9.2" stroke-linecap="round"/>` +
+        `<path d="M 0 10 L 0 28.5" fill="none" stroke="${p.skin}" stroke-width="6.6" stroke-linecap="round"/>` +
+        `<path d="M -1.3 13 L -1.3 26" fill="none" stroke="${p.skinLight}" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>`;
+    }
+    if (idx === 1) {
+      return `<path d="M 0 0 L 0 14.5" fill="none" stroke="${INK}" stroke-width="13.6" stroke-linecap="round"/>` +
+        `<path d="M 0 0 L 0 14.5" fill="none" stroke="${p.bottom}" stroke-width="11" stroke-linecap="round"/>` +
+        `<path d="M -2.7 2 L -2.7 12.6" fill="none" stroke="${p.bottomLight}" stroke-width="2" stroke-linecap="round" opacity=".9"/>` +
+        `<path d="M -4.7 13.4 L 4.7 13.4" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round"/>` +
+        `<path d="M 0 13 L 0 28.5" fill="none" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>` +
+        `<path d="M 0 13 L 0 28.5" fill="none" stroke="${p.skin}" stroke-width="6.4" stroke-linecap="round"/>` +
+        `<path d="M -1.3 16 L -1.3 26" fill="none" stroke="${p.skinLight}" stroke-width="1.6" stroke-linecap="round" opacity=".7"/>`;
+    }
+    // Baggy purple cargo pants with a gold side stripe and a pocket.
+    return `<path d="M 0 0 L 0 28.5" fill="none" stroke="${INK}" stroke-width="15.6" stroke-linecap="round"/>` +
+      `<path d="M 0 0 L 0 28.5" fill="none" stroke="${p.bottom}" stroke-width="13" stroke-linecap="round"/>` +
+      `<path d="M -3.7 2 L -3.7 27" fill="none" stroke="${p.bottomLight}" stroke-width="2.4" stroke-linecap="round" opacity=".7"/>` +
+      `<path d="M 4.4 2 L 4.4 27" fill="none" stroke="${p.bottomDark}" stroke-width="2.4" stroke-linecap="round" opacity=".65"/>` +
+      `<path d="M -5.6 9.4 L 5.6 9.4" fill="none" stroke="${p.main}" stroke-width="2" stroke-linecap="round"/>` +
+      `<rect x="-8.2" y="13" width="4.8" height="8.4" rx="1.6" fill="${p.bottomLight}" stroke="${INK}" stroke-width="1.1"/>`;
+  }
+
+  function shinSVG(idx, p) {
+    if (idx === 2) {
+      return `<path d="M 0 0 L 0 24.5" fill="none" stroke="${INK}" stroke-width="14" stroke-linecap="round"/>` +
+        `<path d="M 0 0 L 0 24.5" fill="none" stroke="${p.bottom}" stroke-width="11.4" stroke-linecap="round"/>` +
+        `<path d="M -2.9 2 L -2.9 22" fill="none" stroke="${p.bottomLight}" stroke-width="1.9" stroke-linecap="round" opacity=".7"/>` +
+        `<path d="M 3.4 3 L 3.4 21" fill="none" stroke="${p.bottomDark}" stroke-width="1.9" stroke-linecap="round" opacity=".6"/>` +
+        `<path d="M 0 21.5 L 0 26.4" fill="none" stroke="${INK}" stroke-width="10.4" stroke-linecap="round"/>` +
+        `<path d="M 0 21.5 L 0 26.4" fill="none" stroke="${p.bottomDark}" stroke-width="8.2" stroke-linecap="round"/>` +
+        `<path d="M 0 22.8 L 0 27.2" fill="none" stroke="${p.main}" stroke-width="1.5" stroke-linecap="round"/>`;
+    }
+    return `<path d="M 0 0 L 0 22" fill="none" stroke="${INK}" stroke-width="8.8" stroke-linecap="round"/>` +
+      `<path d="M 0 0 L 0 22" fill="none" stroke="${p.skin}" stroke-width="6.2" stroke-linecap="round"/>` +
+      `<path d="M -1.3 3 L -1.3 19" fill="none" stroke="${p.skinLight}" stroke-width="1.5" stroke-linecap="round" opacity=".65"/>` +
+      `<path d="M 0 20 L 0 28.5" fill="none" stroke="${INK}" stroke-width="9.4" stroke-linecap="round"/>` +
+      `<path d="M 0 20 L 0 28.5" fill="none" stroke="#ffffff" stroke-width="7.2" stroke-linecap="round"/>` +
+      `<path d="M -2.9 22.2 L 2.9 22.2 M -2.9 24.6 L 2.9 24.6" fill="none" stroke="${p.main}" stroke-width="1.3" stroke-linecap="round"/>`;
+  }
+
+  function shoeSVG(idx, p) {
+    return `<path d="M -5.8 -2.6 Q -5.8 -5.4 -2.4 -5.4 L 1.2 -5.4 Q 3.6 -4 5.8 -1.6 Q 8.4 0.4 10.4 2.2 Q 11.2 3.4 10.6 5.4 Q 10 6.8 7.8 6.8 L -4.2 6.8 Q -6.6 6.8 -6.4 4.2 Z" fill="${p.shoe}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>` +
+      `<path d="M -5.6 5.3 L 9.9 5.3" fill="none" stroke="${p.shoeAccent}" stroke-width="2" stroke-linecap="round"/>` +
+      `<path d="M 0.4 -2.6 L 3.4 -1.2 M 1.6 -0.2 L 4.6 1.2" fill="none" stroke="${p.dark}" stroke-width="1.1" stroke-linecap="round"/>` +
+      `<circle cx="-2.4" cy="0.4" r="1.6" fill="${p.shoeAccent}" opacity=".85"/>` +
+      `<path d="M -4.6 -3.2 Q -2.2 -4.6 0.4 -4.2" fill="none" stroke="${p.shoeAccent}" stroke-width="1.3" stroke-linecap="round" opacity=".9"/>`;
+  }
+
+  function upperArmSVG(idx, p, side) {
+    if (idx === 0) {
+      // White varsity jacket sleeve with sky cuff and a mint shoulder ball.
+      return `<path d="M 0 0 L 0 19.5" fill="none" stroke="${INK}" stroke-width="11.2" stroke-linecap="round"/>` +
+        `<path d="M 0 0 L 0 19.5" fill="none" stroke="${p.light}" stroke-width="8.6" stroke-linecap="round"/>` +
+        `<path d="M -1.6 3 L -1.6 14" fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" opacity=".9"/>` +
+        `<path d="M 1.9 4 L 1.9 15" fill="none" stroke="${p.mid}" stroke-width="1.8" stroke-linecap="round" opacity=".8"/>` +
+        `<rect x="-4.9" y="14.9" width="9.8" height="3.8" rx="1.9" fill="${p.main}" stroke="${INK}" stroke-width="1.2"/>` +
+        `<circle cx="0" cy="0" r="5" fill="url(#dpi-ball-0)" stroke="${INK}" stroke-width="2"/>` +
+        `<circle cx="-1.5" cy="-1.6" r="1.5" fill="#ffffff" fill-opacity=".7"/>`;
+    }
+    if (idx === 1) {
+      // Coral puff sleeve with a white cuff.
+      return `<path d="M 0 0 L 0 19.5" fill="none" stroke="${INK}" stroke-width="11.6" stroke-linecap="round"/>` +
+        `<path d="M 0 0 L 0 19.5" fill="none" stroke="${p.main}" stroke-width="9" stroke-linecap="round"/>` +
+        `<path d="M -1.7 3 L -1.7 14" fill="none" stroke="${p.light}" stroke-width="2.1" stroke-linecap="round" opacity=".85"/>` +
+        `<path d="M 1.9 4 L 1.9 15" fill="none" stroke="${p.dark}" stroke-width="1.8" stroke-linecap="round" opacity=".6"/>` +
+        `<rect x="-5.1" y="14.9" width="10.2" height="3.8" rx="1.9" fill="#ffffff" stroke="${INK}" stroke-width="1.2"/>` +
+        `<circle cx="0" cy="0" r="5.2" fill="url(#dpi-ball-1)" stroke="${INK}" stroke-width="2"/>` +
+        `<circle cx="-1.6" cy="-1.7" r="1.5" fill="#ffffff" fill-opacity=".7"/>`;
+    }
+    // Oversized gold street tee sleeve over a bare arm.
+    return `<path d="M 0 9.5 L 0 19.5" fill="none" stroke="${INK}" stroke-width="9.4" stroke-linecap="round"/>` +
+      `<path d="M 0 9.5 L 0 19.5" fill="none" stroke="${p.skin}" stroke-width="6.8" stroke-linecap="round"/>` +
+      `<path d="M -1.4 12 L -1.4 17.6" fill="none" stroke="${p.skinLight}" stroke-width="1.5" stroke-linecap="round" opacity=".65"/>` +
+      `<path d="M 0 0 L 0 10.5" fill="none" stroke="${INK}" stroke-width="12.2" stroke-linecap="round"/>` +
+      `<path d="M 0 0 L 0 10.5" fill="none" stroke="${p.main}" stroke-width="9.6" stroke-linecap="round"/>` +
+      `<path d="M -1.7 2.4 L -1.7 8.4" fill="none" stroke="${p.light}" stroke-width="2.1" stroke-linecap="round" opacity=".9"/>` +
+      `<path d="M -4.6 9.4 L 4.6 9.4" fill="none" stroke="${p.accent}" stroke-width="2" stroke-linecap="round"/>` +
+      `<circle cx="0" cy="0" r="5.1" fill="url(#dpi-ball-2)" stroke="${INK}" stroke-width="2"/>` +
+      `<circle cx="-1.5" cy="-1.6" r="1.5" fill="#ffffff" fill-opacity=".7"/>`;
+  }
+
+  function foreArmSVG(idx, p, side) {
+    return `<circle cx="0" cy="0" r="3.5" fill="${p.skin}"/>` +
+      `<path d="M 0 0 L 0 19.5" fill="none" stroke="${INK}" stroke-width="9" stroke-linecap="round"/>` +
+      `<path d="M 0 0 L 0 19.5" fill="none" stroke="${p.skin}" stroke-width="6.4" stroke-linecap="round"/>` +
+      `<path d="M -1.3 4 L -1.3 14" fill="none" stroke="${p.skinLight}" stroke-width="1.5" stroke-linecap="round" opacity=".65"/>` +
+      `<rect x="-4.2" y="10.2" width="8.4" height="3.5" rx="1.7" fill="${p.accent}" stroke="${INK}" stroke-width="1.1"/>` +
+      `<ellipse cx="4.1" cy="18.2" rx="1.6" ry="2.4" transform="rotate(22 4.1 18.2)" fill="${p.skin}" stroke="${INK}" stroke-width="1.2"/>` +
+      `<circle cx="0" cy="19.5" r="4.8" fill="url(#dpi-skin-${idx})" stroke="${INK}" stroke-width="1.9"/>` +
+      `<path d="M -0.2 21.8 L 0.4 24.2 M 1.8 21.4 L 2.9 23.2" fill="none" stroke="${p.skinShade}" stroke-width="1" stroke-linecap="round"/>` +
+      `<circle cx="-1.5" cy="18.1" r="1.4" fill="#ffffff" fill-opacity=".55"/>`;
+  }
+
+  // Joint positions -> bone angles & part transforms.
+  function boneAng(dx, dy) { return (Math.atan2(-dx, dy) * 180) / Math.PI; }
+  function computeIdolGeom(j, meta) {
+    meta = meta || {};
+    const shMid = midP(j.shL, j.shR), hipMid = midP(j.hipL, j.hipR);
+    const torsoAng = meta.torsoAng != null ? meta.torsoAng : (Math.atan2(shMid.x - hipMid.x, hipMid.y - shMid.y) * 180) / Math.PI;
+    const headAng = meta.headAng != null ? meta.headAng : torsoAng;
+    const armOf = (sh, el, wr) => {
+      const a = boneAng(el.x - sh.x, el.y - sh.y);
+      const fa = boneAng(wr.x - el.x, wr.y - el.y);
+      return { x: sh.x, y: sh.y, a, rel: fa - a };
+    };
+    const legOf = (hip, kn, an) => {
+      const a = boneAng(kn.x - hip.x, kn.y - hip.y);
+      const sa = boneAng(an.x - kn.x, an.y - kn.y);
+      return { x: hip.x, y: hip.y, a, rel: sa - a };
+    };
+    const groundY = j.shadowY != null ? j.shadowY : Math.max(j.anL.y, j.anR.y);
+    const jump = Math.max(0, groundY - Math.max(j.anL.y, j.anR.y));
+    return {
+      head: { x: j.head.x, y: j.head.y, a: headAng },
+      torso: { x: hipMid.x, y: hipMid.y, a: torsoAng },
+      armL: armOf(j.shL, j.elL, j.wrL), armR: armOf(j.shR, j.elR, j.wrR),
+      legL: legOf(j.hipL, j.knL, j.anL), legR: legOf(j.hipR, j.knR, j.anR),
+      shadow: { cx: (j.anL.x + j.anR.x) / 2, cy: groundY + 3.4, rx: 21 - Math.min(6, jump * 0.4), ry: 5.2 - Math.min(1.4, jump * 0.08) },
+      hands: { L: j.wrL, R: j.wrR },
+    };
+  }
+
+  function idolBody(idx, geom, meta) {
+    const p = PALETTES[idx];
+    const m = meta || {};
+    const hairSw = m.hairSwing || 0;
+    const clothSw = m.clothSwing || 0;
+    const hipTilt = m.hipTilt || 0;
+    const expr = m.expr || 'happy';
+    const deco = m.deco || null;
+    const g = geom;
+    const hide = (k) => (expr === k ? '' : ' display="none"');
+    let out = '';
+
+    // 1. stage floor shadow
+    out += `<ellipse data-part="shadow" cx="${f1(g.shadow.cx)}" cy="${f1(g.shadow.cy)}" rx="${f1(g.shadow.rx)}" ry="${f1(g.shadow.ry)}" fill="url(#dpi-shadow)"/>`;
+
+    // 2. back hair (behind the body)
+    out += `<g data-part="hairBack" transform="translate(${f1(g.head.x)} ${f1(g.head.y)}) rotate(${f1(g.head.a + hairSw)})">${hairBackSVG(idx, p)}</g>`;
+
+    // 3. legs (thigh group -> shin group -> shoe)
+    const legMarkup = (side, L) => {
+      const flip = side === 'L' ? ' scale(-1 1)' : '';
+      return `<g data-part="leg${side}" transform="translate(${f1(L.x)} ${f1(L.y)}) rotate(${f1(L.a)})">` +
+        thighSVG(idx, p) +
+        `<g data-part="shin${side}" transform="translate(0 ${LEG_LEN}) rotate(${f1(L.rel)})">` +
+          shinSVG(idx, p) +
+          `<g transform="translate(0 ${LEG_LEN})${flip}">${shoeSVG(idx, p)}</g>` +
+        `</g>` +
+      `</g>`;
+    };
+    out += legMarkup('L', g.legL) + legMarkup('R', g.legR);
+
+    // 4. skirt / waist cloth (follow-through swing)
+    out += `<g data-part="cloth" transform="translate(${f1(g.torso.x)} ${f1(g.torso.y)}) rotate(${f1(hipTilt + clothSw)})">${clothSVG(idx, p)}</g>`;
+
+    // 5. torso + top
+    out += `<g data-part="torso" transform="translate(${f1(g.torso.x)} ${f1(g.torso.y)}) rotate(${f1(g.torso.a)})">${torsoSVG(idx, p)}</g>`;
+
+    // 6. arms (upper arm group -> forearm group -> hand)
+    const armMarkup = (side, A) =>
+      `<g data-part="arm${side}" transform="translate(${f1(A.x)} ${f1(A.y)}) rotate(${f1(A.a)})">` +
+        upperArmSVG(idx, p, side) +
+        `<g data-part="fore${side}" transform="translate(0 ${ARM_LEN}) rotate(${f1(A.rel)})">` +
+          foreArmSVG(idx, p, side) +
+        `</g>` +
+      `</g>`;
+    out += armMarkup('L', g.armL) + armMarkup('R', g.armR);
+
+    // 7. head: face, expressions, front hair
+    out += `<g data-part="head" transform="translate(${f1(g.head.x)} ${f1(g.head.y)}) rotate(${f1(g.head.a)})">` +
+      headFaceSVG(idx, p) +
+      exprSVG(idx, p, 'smile', hide('smile')) +
+      exprSVG(idx, p, 'happy', hide('happy')) +
+      exprSVG(idx, p, 'wink', hide('wink')) +
+      exprSVG(idx, p, 'blink', hide('blink')) +
+      `<g data-part="hairFront" transform="rotate(${f1(hairSw * 0.45)})">${hairFrontSVG(idx, p)}</g>` +
+    `</g>`;
+
+    // 8. pose decorations
+    const hx = g.hands ? (g.hands.L.x + g.hands.R.x) / 2 : 60;
+    const hy = g.hands ? Math.min(g.hands.L.y, g.hands.R.y) - 13 : 12;
+    out += `<g data-part="decoHeart"${deco === 'heart' ? '' : ' display="none"'} transform="translate(${f1(hx)} ${f1(hy)})">` +
+      `<path d="M 0 5 C -5.4 -3.4 -14.4 1.6 0 14 C 14.4 1.6 5.4 -3.4 0 5 Z" fill="url(#dpi-heart)" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>` +
+      `<ellipse cx="-4.4" cy="2.6" rx="2.4" ry="1.4" fill="#ffffff" fill-opacity=".75"/></g>`;
+    out += `<g data-part="decoSparkle"${deco === 'sparkle' ? '' : ' display="none"'}>` +
+      `<text x="4" y="26" font-size="15">✨</text><text x="98" y="20" font-size="15">✨</text></g>`;
+
+    return out;
+  }
+
+  function idolSVG(idx, geom, meta, opts) {
+    opts = opts || {};
+    return `<svg class="dancer-svg${opts.live ? ' live' : ''}" viewBox="${IDOL_VIEWBOX}" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">` +
+      `<g class="dancer-body">${idolBody(idx, geom, meta)}</g></svg>`;
+  }
+
+  // Static character SVG from joints (legacy static poses, "next routine" preview, initial markup).
   function characterSVG(poseId, opts) {
     opts = opts || {};
+    ensureIdolDefs();
     const pIdx = Math.max(0, Math.min(2, opts.player == null ? 0 : opts.player | 0));
-    const pal = PALETTES[pIdx];
-    // Either a legacy static pose id or live dance joints (opts.joints) can be rendered.
     const j = opts.joints || stickJoints(poseId);
-    const uid = 'dp' + (++uidCounter);
-    const head = j.head;
-    const cx = head.x, cy = head.y, hr = 13.2;
-    const hipMid = midP(j.hipL, j.hipR);
-    const shMid = midP(j.shL, j.shR);
-    const groundX = (j.anL.x + j.anR.x) / 2;
-    const groundY = (j.shadowY != null ? j.shadowY : Math.max(j.anL.y, j.anR.y)) + 3.2;
-
-    const defs =
-      `<defs>` +
-      `<linearGradient id="${uid}-jersey" x1="0" y1="0" x2="0" y2="1">` +
-        `<stop offset="0" stop-color="${pal.light}"/><stop offset="0.36" stop-color="${pal.main}"/><stop offset="1" stop-color="${pal.dark}"/>` +
-      `</linearGradient>` +
-      `<radialGradient id="${uid}-skin" cx="0.34" cy="0.28" r="0.9">` +
-        `<stop offset="0" stop-color="#fff3e4"/><stop offset="0.55" stop-color="${SKIN}"/><stop offset="1" stop-color="#e7a077"/>` +
-      `</radialGradient>` +
-      `<radialGradient id="${uid}-shoe" cx="0.4" cy="0.3" r="0.9">` +
-        `<stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d7d2ee"/>` +
-      `</radialGradient>` +
-      `<linearGradient id="${uid}-hair" x1="0" y1="0" x2="0" y2="1">` +
-        `<stop offset="0" stop-color="${pal.hairLight}"/><stop offset="1" stop-color="${pal.hair}"/>` +
-      `</linearGradient>` +
-      `<radialGradient id="${uid}-ball" cx="0.35" cy="0.3" r="0.85">` +
-        `<stop offset="0" stop-color="${pal.light}"/><stop offset="0.5" stop-color="${pal.main}"/><stop offset="1" stop-color="${pal.dark}"/>` +
-      `</radialGradient>` +
-      `</defs>`;
-
-    // ---- ground shadow
-    let out = `<ellipse cx="${f1(groundX)}" cy="${f1(groundY)}" rx="22" ry="5" fill="#160830" fill-opacity=".24"/>`;
-
-    // ---- legs (skin) + socks + chunky sneakers
-    const leg = (hip, kn, an, dir) => {
-      let s = capsule([hip, kn, an], 7.0, SKIN, 0.42);
-      const sockTop = lerpP(an, kn, 0.3);
-      s += capsule([an, sockTop], 7.8, pal.main, 0.35);
-      const sx = an.x + dir * 1.6, sy = an.y + 2.2;
-      s += `<g transform="translate(${f1(sx)} ${f1(sy)}) rotate(${dir * 9})">` +
-        `<ellipse cx="0" cy="0" rx="8.4" ry="4.9" fill="url(#${uid}-shoe)" stroke="${INK}" stroke-width="2.4"/>` +
-        `<path d="M -5.6 1.8 Q 0 4.6 5.6 1.8" fill="none" stroke="${pal.main}" stroke-width="2.3" stroke-linecap="round"/>` +
-        `<ellipse cx="${-dir * 2.6}" cy="-1.6" rx="2.6" ry="1.4" fill="#fff" fill-opacity=".9"/>` +
-        `</g>`;
-      return s;
+    const geom = computeIdolGeom(j, {});
+    const meta = {
+      expr: opts.expr || (opts.happy === false ? 'smile' : 'happy'),
+      deco: j.deco || opts.deco || null,
+      hairSwing: opts.hairSwing || 0,
+      clothSwing: opts.clothSwing || 0,
+      hipTilt: 0,
     };
-    out += leg(j.hipL, j.knL, j.anL, -1) + leg(j.hipR, j.knR, j.anR, 1);
+    return idolSVG(pIdx, geom, meta, { live: opts.live !== false });
+  }
 
-    // ---- torso (jersey) with 3D shading
-    const sl = addP(j.shL, -1.6, -1.2), sr = addP(j.shR, 1.6, -1.2);
-    const hl = addP(j.hipL, -2.4, 1.2), hr2 = addP(j.hipR, 2.4, 1.2);
-    const torsoPath =
-      `M ${f1(sl.x)} ${f1(sl.y)} Q ${f1(j.neck.x)} ${f1(j.neck.y - 6)} ${f1(sr.x)} ${f1(sr.y)} ` +
-      `L ${f1(hr2.x)} ${f1(hr2.y)} Q ${f1(hipMid.x)} ${f1(hipMid.y + 4)} ${f1(hl.x)} ${f1(hl.y)} Z`;
-    out += `<path d="${torsoPath}" fill="url(#${uid}-jersey)" stroke="${INK}" stroke-width="2.8" stroke-linejoin="round"/>`;
-    out += `<path d="M ${f1(sl.x + 3.4)} ${f1(sl.y + 3)} Q ${f1(shMid.x - 1)} ${f1(shMid.y + 1.6)} ${f1(shMid.x + 1.4)} ${f1(shMid.y + 7)}" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="2.8" stroke-linecap="round"/>`;
-    out += `<path d="M ${f1(sr.x - 3)} ${f1(sr.y + 4)} Q ${f1(shMid.x + 4)} ${f1(shMid.y + 12)} ${f1(hr2.x - 2.5)} ${f1(hr2.y - 2)}" fill="none" stroke="${pal.deep}" stroke-opacity=".32" stroke-width="3.2" stroke-linecap="round"/>`;
-    const tcx = (shMid.x + hipMid.x) / 2, tcy = (shMid.y + hipMid.y) / 2;
-    out += `<text x="${f1(tcx)}" y="${f1(tcy + 4.4)}" text-anchor="middle" font-family="Jua, 'Noto Sans KR', sans-serif" font-size="13" font-weight="900" fill="#fff" stroke="${pal.dark}" stroke-width="0.7">${pIdx + 1}</text>`;
-
-    // ---- shorts + waistband (over the hips)
-    const shortLeg = (hip, kn) => {
-      const end = lerpP(hip, kn, 0.56);
-      const dx = end.x - hip.x, dy = end.y - hip.y;
-      const len = Math.hypot(dx, dy) || 1;
-      const px = (-dy / len) * 4.4, py = (dx / len) * 4.4;
-      return capsule([hip, end], 10.4, pal.shortsLight, 0.3) +
-        `<path d="M ${f1(end.x + px)} ${f1(end.y + py)} L ${f1(end.x - px)} ${f1(end.y - py)}" fill="none" stroke="${pal.shorts}" stroke-width="2.6" stroke-linecap="round"/>`;
+  // ---- persistent live rig: attach once, then pose every frame ----------------
+  function attachIdol(el, playerIdx, opts) {
+    if (!el) return null;
+    const pIdx = Math.max(0, Math.min(2, playerIdx == null ? 0 : playerIdx | 0));
+    if (el.__idol && el.__idol.player === pIdx && el.__idol.svg && el.__idol.svg.parentNode === el) return el.__idol;
+    ensureIdolDefs();
+    const joints = (opts && opts.joints) || routineJointSet((opts && opts.routineId) || ROUTINES[0].id, (opts && opts.phase) || 0);
+    el.innerHTML = characterSVG(null, { player: pIdx, joints, live: true, happy: true });
+    const svg = el.querySelector('svg.dancer-svg');
+    if (!svg) return null;
+    const q = (sel) => svg.querySelector(sel);
+    const parts = {
+      player: pIdx, el, svg,
+      shadow: q('[data-part="shadow"]'),
+      hairBack: q('[data-part="hairBack"]'),
+      hairFront: q('[data-part="hairFront"]'),
+      legL: q('[data-part="legL"]'), shinL: q('[data-part="shinL"]'),
+      legR: q('[data-part="legR"]'), shinR: q('[data-part="shinR"]'),
+      cloth: q('[data-part="cloth"]'), torso: q('[data-part="torso"]'),
+      armL: q('[data-part="armL"]'), foreL: q('[data-part="foreL"]'),
+      armR: q('[data-part="armR"]'), foreR: q('[data-part="foreR"]'),
+      head: q('[data-part="head"]'),
+      decoHeart: q('[data-part="decoHeart"]'), decoSparkle: q('[data-part="decoSparkle"]'),
+      ex: { smile: q('[data-ex="smile"]'), happy: q('[data-ex="happy"]'), wink: q('[data-ex="wink"]'), blink: q('[data-ex="blink"]') },
     };
-    out += shortLeg(j.hipL, j.knL) + shortLeg(j.hipR, j.knR);
-    out += capsule([j.hipL, j.hipR], 8.2, pal.shorts, 0.28);
-    out += `<path d="${pathOf([lerpP(j.hipL, j.hipR, 0.12), lerpP(j.hipL, j.hipR, 0.88)])}" transform="translate(0 -1.1)" fill="none" stroke="${pal.light}" stroke-width="1.9" stroke-linecap="round" stroke-opacity=".8"/>`;
+    el.__idol = parts;
+    return parts;
+  }
 
-    // ---- arms (sleeve, forearm, wristband, hand, shoulder cap)
-    const arm = (sh, el, wr) => {
-      let s = capsule([sh, el], 8.6, pal.main, 0.45);
-      s += `<path d="${pathOf([sh, el])}" transform="translate(1.4 1.2)" fill="none" stroke="${pal.deep}" stroke-opacity=".28" stroke-width="2.6" stroke-linecap="round"/>`;
-      s += capsule([el, wr], 7.2, SKIN, 0.42);
-      const bandA = lerpP(el, wr, 0.74), bandB = lerpP(el, wr, 0.94);
-      s += capsule([bandA, bandB], 8.0, pal.accent, 0.3);
-      s += `<circle cx="${f1(wr.x)}" cy="${f1(wr.y)}" r="5.1" fill="url(#${uid}-skin)" stroke="${INK}" stroke-width="2.4"/>` +
-        `<circle cx="${f1(wr.x - 1.5)}" cy="${f1(wr.y - 1.6)}" r="1.5" fill="#fff" fill-opacity=".6"/>` +
-        `<circle cx="${f1(sh.x)}" cy="${f1(sh.y)}" r="4.6" fill="url(#${uid}-ball)" stroke="${INK}" stroke-width="2.4"/>`;
-      return s;
+  function setTf(el, s) {
+    if (!el) return;
+    if (el.__tf !== s) { el.setAttribute('transform', s); el.__tf = s; }
+  }
+  function setAttrCached(el, k, v) {
+    if (!el) return;
+    const key = '__a_' + k;
+    if (el[key] !== v) { el.setAttribute(k, v); el[key] = v; }
+  }
+  function setShown(el, show, key) {
+    if (!el) return;
+    if (el.__shown !== show) {
+      if (show) el.removeAttribute('display'); else el.setAttribute('display', 'none');
+      el.__shown = show;
+    }
+  }
+
+  // Applies a computed pose (geom + meta) to an attached rig in place.
+  function poseIdol(parts, geom, meta) {
+    if (!parts) return;
+    const m = meta || {};
+    const g = geom;
+    const hairSw = m.hairSwing || 0;
+    const clothSw = m.clothSwing || 0;
+    const hipTilt = m.hipTilt || 0;
+    setTf(parts.hairBack, `translate(${f1(g.head.x)} ${f1(g.head.y)}) rotate(${f1(g.head.a + hairSw)})`);
+    setTf(parts.head, `translate(${f1(g.head.x)} ${f1(g.head.y)}) rotate(${f1(g.head.a)})`);
+    if (parts.hairFront) setTf(parts.hairFront, `rotate(${f1(hairSw * 0.45)})`);
+    setTf(parts.torso, `translate(${f1(g.torso.x)} ${f1(g.torso.y)}) rotate(${f1(g.torso.a)})`);
+    setTf(parts.cloth, `translate(${f1(g.torso.x)} ${f1(g.torso.y)}) rotate(${f1(hipTilt + clothSw)})`);
+    setTf(parts.legL, `translate(${f1(g.legL.x)} ${f1(g.legL.y)}) rotate(${f1(g.legL.a)})`);
+    setTf(parts.shinL, `translate(0 ${LEG_LEN}) rotate(${f1(g.legL.rel)})`);
+    setTf(parts.legR, `translate(${f1(g.legR.x)} ${f1(g.legR.y)}) rotate(${f1(g.legR.a)})`);
+    setTf(parts.shinR, `translate(0 ${LEG_LEN}) rotate(${f1(g.legR.rel)})`);
+    setTf(parts.armL, `translate(${f1(g.armL.x)} ${f1(g.armL.y)}) rotate(${f1(g.armL.a)})`);
+    setTf(parts.foreL, `translate(0 ${ARM_LEN}) rotate(${f1(g.armL.rel)})`);
+    setTf(parts.armR, `translate(${f1(g.armR.x)} ${f1(g.armR.y)}) rotate(${f1(g.armR.a)})`);
+    setTf(parts.foreR, `translate(0 ${ARM_LEN}) rotate(${f1(g.armR.rel)})`);
+    if (parts.shadow) {
+      setAttrCached(parts.shadow, 'cx', f1(g.shadow.cx));
+      setAttrCached(parts.shadow, 'cy', f1(g.shadow.cy));
+      setAttrCached(parts.shadow, 'rx', f1(g.shadow.rx));
+      setAttrCached(parts.shadow, 'ry', f1(g.shadow.ry));
+    }
+    const expr = m.expr || 'happy';
+    if (parts.ex) {
+      for (const k in parts.ex) setShown(parts.ex[k], k === expr, k);
+    }
+    const deco = m.deco || null;
+    if (parts.decoHeart) {
+      const showHeart = deco === 'heart';
+      setShown(parts.decoHeart, showHeart, 'heart');
+      if (showHeart) {
+        const hx = (g.hands.L.x + g.hands.R.x) / 2;
+        const hy = Math.min(g.hands.L.y, g.hands.R.y) - 13;
+        setTf(parts.decoHeart, `translate(${f1(hx)} ${f1(hy)}) rotate(${f1(Math.sin((m.time || 0) * 0.006) * 8)})`);
+      }
+    }
+    if (parts.decoSparkle) setShown(parts.decoSparkle, deco === 'sparkle', 'sparkle');
+  }
+
+  // ------------------------------------------------ live animation (60fps)
+  // Frame-rate independent rig smoothing + cubic crossfade on routine changes,
+  // landing knee cushion, hair/cloth follow-through and facial expressions.
+  function cloneRig(r) {
+    return {
+      cx: r.cx, lift: r.lift || 0, crouch: r.crouch || 0, sway: r.sway || 0, lean: r.lean || 0,
+      shoulderTilt: r.shoulderTilt || 0, headTilt: r.headTilt || 0,
+      handL: { x: r.handL.x, y: r.handL.y }, handR: { x: r.handR.x, y: r.handR.y },
+      footL: { x: r.footL.x, y: r.footL.y }, footR: { x: r.footR.x, y: r.footR.y },
+      deco: r.deco == null ? null : r.deco,
     };
-    out += arm(j.shL, j.elL, j.wrL) + arm(j.shR, j.elR, j.wrR);
+  }
+  function easeCubic(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 
-    // ---- neck, ears, head
-    out += capsule([j.neck, lerpP(j.neck, head, 0.6)], 6.4, '#edb089', 0.25);
-    out += `<circle cx="${f1(cx - hr + 0.6)}" cy="${f1(cy + 1.8)}" r="2.8" fill="#f7c19b" stroke="${INK}" stroke-width="2"/>` +
-      `<circle cx="${f1(cx + hr - 0.6)}" cy="${f1(cy + 1.8)}" r="2.8" fill="#f7c19b" stroke="${INK}" stroke-width="2"/>`;
-    out += `<circle cx="${f1(cx)}" cy="${f1(cy)}" r="${hr}" fill="url(#${uid}-skin)" stroke="${INK}" stroke-width="2.8"/>`;
+  function makeIdolAnimator(playerIdx) {
+    return {
+      player: playerIdx | 0,
+      cur: null, from: null, transStart: 0, transDur: 320, inTransition: false,
+      routineId: null, lastNow: 0, hist: [],
+      cushion: 0, prevLift: 0,
+      rng: 1973 * ((playerIdx | 0) + 1) + 7,
+      nextBlinkAt: 0, blinkUntil: 0, nextWinkAt: 0, winkUntil: 0,
+      transitions: 0, transitionLog: [], lastStepDeg: 0, maxStepDeg: 0,
+      lastTransitionMaxStep: 0, prevJoints: null, prevLean: 0, prevHeadAng: 0,
+      expr: 'happy', inTrans: false,
+    };
+  }
+  function rand01(a) { a.rng = (a.rng * 9301 + 49297) % 233280; return a.rng / 233280; }
 
-    // ---- hair
-    const hairPath = `M ${f1(cx - hr)} ${f1(cy - 0.6)} A ${hr} ${hr} 0 0 1 ${f1(cx + hr)} ${f1(cy - 0.6)} ` +
-      `Q ${f1(cx + 8)} ${f1(cy - 5.2)} ${f1(cx + 3)} ${f1(cy - 2.6)} ` +
-      `Q ${f1(cx - 2)} ${f1(cy - 6.2)} ${f1(cx - 8)} ${f1(cy - 1.8)} ` +
-      `Q ${f1(cx - 11)} ${f1(cy - 1.4)} ${f1(cx - hr)} ${f1(cy - 0.6)} Z`;
-    out += `<path d="${hairPath}" fill="url(#${uid}-hair)" stroke="${INK}" stroke-width="2.2" stroke-linejoin="round"/>`;
-    out += `<path d="M ${f1(cx - 8)} ${f1(cy - 6.8)} Q ${f1(cx - 3)} ${f1(cy - 11)} ${f1(cx + 3.5)} ${f1(cy - 10.4)}" fill="none" stroke="#fff" stroke-opacity=".38" stroke-width="2.1" stroke-linecap="round"/>`;
+  function idolAnimatorReset(a) {
+    a.cur = null; a.from = null; a.inTransition = false; a.lastNow = 0; a.hist = [];
+    a.cushion = 0; a.prevLift = 0; a.lastStepDeg = 0; a.prevJoints = null; a.expr = 'happy';
+  }
 
-    // ---- headband (player color) + headset arc & ear cups
-    out += `<path d="M ${f1(cx - hr + 0.4)} ${f1(cy - 4.2)} Q ${f1(cx)} ${f1(cy - 9.2)} ${f1(cx + hr - 0.4)} ${f1(cy - 4.2)} L ${f1(cx + hr - 1.0)} ${f1(cy - 1.0)} Q ${f1(cx)} ${f1(cy - 5.8)} ${f1(cx - hr + 1.0)} ${f1(cy - 1.0)} Z" fill="${pal.main}" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`;
-    out += `<path d="M ${f1(cx - hr + 2.8)} ${f1(cy - 5.2)} Q ${f1(cx)} ${f1(cy - 9)} ${f1(cx + hr - 2.8)} ${f1(cy - 5.2)}" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.5" stroke-linecap="round"/>`;
-    const bandD = `M ${f1(cx - hr + 0.4)} ${f1(cy)} Q ${f1(cx)} ${f1(cy - 25)} ${f1(cx + hr - 0.4)} ${f1(cy)}`;
-    out += `<path d="${bandD}" fill="none" stroke="${INK}" stroke-width="5.4" stroke-linecap="round"/>` +
-      `<path d="${bandD}" fill="none" stroke="${pal.main}" stroke-width="3.2" stroke-linecap="round"/>` +
-      `<rect x="${f1(cx - hr - 4.6)}" y="${f1(cy - 3.2)}" width="6.2" height="10.4" rx="3.1" fill="url(#${uid}-ball)" stroke="${INK}" stroke-width="2.2"/>` +
-      `<rect x="${f1(cx + hr - 1.6)}" y="${f1(cy - 3.2)}" width="6.2" height="10.4" rx="3.1" fill="url(#${uid}-ball)" stroke="${INK}" stroke-width="2.2"/>` +
-      `<circle cx="${f1(cx - hr - 1.5)}" cy="${f1(cy + 2)}" r="1.5" fill="#fff" fill-opacity=".85"/>` +
-      `<circle cx="${f1(cx + hr + 1.5)}" cy="${f1(cy + 2)}" r="1.5" fill="#fff" fill-opacity=".85"/>`;
+  function idolAnimatorSetRoutine(a, routineId, now) {
+    if (a.routineId === routineId) return false;
+    if (a.cur) {
+      a.from = cloneRig(a.cur);
+      a.transStart = now;
+      a.transDur = 320;
+      a.inTransition = true;
+      a.lastTransitionMaxStep = 0;
+    }
+    a.routineId = routineId;
+    a.transitions++;
+    if (a.transitionLog.length > 40) a.transitionLog.shift();
+    a.transitionLog.push({ t: now, routineId });
+    return true;
+  }
 
-    // ---- face
-    const happy = opts.happy != null ? !!opts.happy : ['both_up', 'heart', 'star', 'knee_up', 't_pose'].includes(poseId);
-    const eyeY = cy + 2.3;
-    if (happy) {
-      out += `<path d="M ${f1(cx - 7.2)} ${f1(eyeY + 1.2)} Q ${f1(cx - 4.8)} ${f1(eyeY - 1.8)} ${f1(cx - 2.4)} ${f1(eyeY + 1.2)}" fill="none" stroke="#2a123f" stroke-width="2.1" stroke-linecap="round"/>` +
-        `<path d="M ${f1(cx + 2.4)} ${f1(eyeY + 1.2)} Q ${f1(cx + 4.8)} ${f1(eyeY - 1.8)} ${f1(cx + 7.2)} ${f1(eyeY + 1.2)}" fill="none" stroke="#2a123f" stroke-width="2.1" stroke-linecap="round"/>`;
+  function idolAnimatorStep(a, target, now, opts) {
+    opts = opts || {};
+    const dt = a.lastNow ? Math.min(0.05, Math.max(0.001, (now - a.lastNow) / 1000)) : 1 / 60;
+    a.lastNow = now;
+    if (!a.cur) {
+      a.cur = cloneRig(target);
+      a.from = null;
+      a.inTransition = false;
+      a.prevLift = a.cur.lift;
+      a.hist = [{ t: now, sway: a.cur.sway, lean: a.cur.lean, headTilt: a.cur.headTilt, cx: a.cur.cx }];
+    }
+    let desired;
+    if (a.inTransition && a.from) {
+      const k = Math.max(0, Math.min(1, (now - a.transStart) / a.transDur));
+      const e = easeCubic(k);
+      desired = mixRig(a.from, target, e);
+      if (k >= 1) { a.inTransition = false; a.from = null; }
     } else {
-      out += `<ellipse cx="${f1(cx - 4.8)}" cy="${f1(eyeY)}" rx="2.2" ry="2.9" fill="#2a123f"/>` +
-        `<circle cx="${f1(cx - 5.6)}" cy="${f1(eyeY - 1.1)}" r="0.95" fill="#fff"/>` +
-        `<ellipse cx="${f1(cx + 4.8)}" cy="${f1(eyeY)}" rx="2.2" ry="2.9" fill="#2a123f"/>` +
-        `<circle cx="${f1(cx + 4.0)}" cy="${f1(eyeY - 1.1)}" r="0.95" fill="#fff"/>`;
+      desired = target;
     }
-    out += `<ellipse cx="${f1(cx - 8.6)}" cy="${f1(cy + 5.6)}" rx="2.5" ry="1.5" fill="#ff7f9e" fill-opacity=".55"/>` +
-      `<ellipse cx="${f1(cx + 8.6)}" cy="${f1(cy + 5.6)}" rx="2.5" ry="1.5" fill="#ff7f9e" fill-opacity=".55"/>`;
-    if (happy) {
-      out += `<path d="M ${f1(cx - 3.8)} ${f1(cy + 5.6)} Q ${f1(cx)} ${f1(cy + 11)} ${f1(cx + 3.8)} ${f1(cy + 5.6)} Z" fill="#7a1d3f" stroke="${INK}" stroke-width="1.1" stroke-linejoin="round"/>` +
-        `<ellipse cx="${f1(cx)}" cy="${f1(cy + 8.4)}" rx="1.9" ry="0.85" fill="#ff8a9c"/>`;
-    } else {
-      out += `<path d="M ${f1(cx - 3.4)} ${f1(cy + 6.2)} Q ${f1(cx)} ${f1(cy + 9.8)} ${f1(cx + 3.4)} ${f1(cy + 6.2)}" fill="none" stroke="#5b1d3a" stroke-width="1.9" stroke-linecap="round"/>`;
-    }
+    a.inTrans = !!a.inTransition;
+    // Exponential smoothing (frame-rate independent) removes any remaining pop.
+    const tau = a.inTransition ? 0.035 : 0.05;
+    const alpha = 1 - Math.exp(-dt / tau);
+    a.cur = mixRig(a.cur, desired, alpha);
+    if (!a.inTransition) a.cur.deco = target.deco == null ? null : target.deco;
 
-    // ---- pose decorations
-    if (j.deco === 'heart') {
-      const hx = (j.wrL.x + j.wrR.x) / 2, hy = Math.min(j.wrL.y, j.wrR.y) - 12;
-      out += `<g transform="translate(${f1(hx)} ${f1(hy)})">` +
-        `<path d="M 0 4.4 C -4.6 -2.6 -12 1.6 0 12.4 C 12 1.6 4.6 -2.6 0 4.4 Z" fill="#ff3d8b" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/>` +
-        `<ellipse cx="-4" cy="1.6" rx="2.2" ry="1.3" fill="#fff" fill-opacity=".6"/></g>`;
-    } else if (j.deco === 'sparkle') {
-      out += `<text x="10" y="14" font-size="14">✨</text><text x="94" y="18" font-size="14">✨</text>`;
+    // Landing knee cushion: when a jump comes back down, add a soft squash that decays.
+    if (a.prevLift < -1.5 && a.cur.lift >= -1.5) {
+      const speed = Math.min(12, a.cur.lift - a.prevLift);
+      a.cushion = Math.max(a.cushion, 0.45 + speed * 0.09);
     }
+    a.cushion *= Math.exp(-dt / 0.12);
+    if (a.cushion < 0.01) a.cushion = 0;
+    a.prevLift = a.cur.lift;
 
-    return (
-      `<svg class="dancer-svg${opts.live ? ' live' : ''}" viewBox="0 -10 120 160" xmlns="http://www.w3.org/2000/svg" role="img" aria-hidden="true">` +
-      defs + `<g class="dancer-body">` + out + `</g></svg>`
-    );
+    // History for follow-through (hair & cloth trail one beat behind the body)
+    a.hist.push({ t: now, sway: a.cur.sway, lean: a.cur.lean, headTilt: a.cur.headTilt, cx: a.cur.cx });
+    while (a.hist.length && now - a.hist[0].t > 420) a.hist.shift();
+    let lag = a.hist[0];
+    const wantT = now - 130;
+    for (let i = a.hist.length - 1; i >= 0; i--) { if (a.hist[i].t <= wantT) { lag = a.hist[i]; break; } }
+    const dHead = (a.cur.lean + a.cur.headTilt) - (lag.lean + lag.headTilt);
+    const dCx = a.cur.cx - lag.cx;
+    const dSway = a.cur.sway - lag.sway;
+    const tSec = now / 1000;
+    const hairSwing = Math.max(-26, Math.min(26,
+      -dHead * 1.45 - dCx * 1.1 + Math.sin(tSec * 2.4 + a.player * 1.9) * 1.1));
+    const clothSwing = Math.max(-20, Math.min(20,
+      -dSway * 1.5 - dCx * 1.2 + Math.sin(tSec * 2.8 + a.player * 2.3) * 1.3));
+
+    // Expressions: sparkling smile, natural blinks, occasional wink, happy during heart/star moves.
+    if (!a.nextBlinkAt) { a.nextBlinkAt = now + 1400 + rand01(a) * 2600; a.nextWinkAt = now + 2600 + rand01(a) * 3600; }
+    if (now > a.nextBlinkAt) { a.blinkUntil = now + 115; a.nextBlinkAt = now + 2200 + rand01(a) * 2600; }
+    if (now > a.nextWinkAt) { a.winkUntil = now + 380; a.nextWinkAt = now + 4800 + rand01(a) * 5200; }
+    let expr = 'smile';
+    if (now < a.winkUntil) expr = 'wink';
+    else if (now < a.blinkUntil) expr = 'blink';
+    else if (a.cur.deco === 'heart' || a.cur.deco === 'sparkle') expr = 'happy';
+    a.expr = expr;
+
+    // Effective rig folds in the landing cushion, then IK solves the joints.
+    const eff = cloneRig(a.cur);
+    eff.crouch = Math.min(0.8, eff.crouch + a.cushion * 0.34);
+    const joints = rigToJoints(eff);
+    const headAng = eff.lean + eff.headTilt;
+    const geom = computeIdolGeom(joints, { torsoAng: eff.lean, headAng });
+
+    // Largest bone-angle change since the previous frame (smoothness telemetry).
+    if (a.prevJoints) {
+      const pa = computeIdolGeom(a.prevJoints, { torsoAng: a.prevLean, headAng: a.prevHeadAng });
+      const dd = (x, y) => { let v = Math.abs(x - y) % 360; if (v > 180) v = 360 - v; return v; };
+      const step = Math.max(
+        dd(geom.torso.a, pa.torso.a), dd(geom.head.a, pa.head.a),
+        dd(geom.armL.a, pa.armL.a), dd(geom.armL.a + geom.armL.rel, pa.armL.a + pa.armL.rel),
+        dd(geom.armR.a, pa.armR.a), dd(geom.armR.a + geom.armR.rel, pa.armR.a + pa.armR.rel),
+        dd(geom.legL.a, pa.legL.a), dd(geom.legL.a + geom.legL.rel, pa.legL.a + pa.legL.rel),
+        dd(geom.legR.a, pa.legR.a), dd(geom.legR.a + geom.legR.rel, pa.legR.a + pa.legR.rel)
+      );
+      a.lastStepDeg = step;
+      if (step > a.maxStepDeg) a.maxStepDeg = step;
+      if (a.inTransition && step > a.lastTransitionMaxStep) a.lastTransitionMaxStep = step;
+    }
+    a.prevJoints = joints; a.prevLean = eff.lean; a.prevHeadAng = headAng;
+
+    return {
+      joints, geom,
+      meta: {
+        hairSwing, clothSwing, hipTilt: -(eff.sway || 0) * 0.35,
+        expr, deco: a.cur.deco || null, cushion: a.cushion, time: now,
+      },
+    };
+  }
+
+  function routineRig(routineOrId, phase) {
+    const rt = typeof routineOrId === 'string' ? ROUTINE_BY_ID[routineOrId] : routineOrId;
+    if (!rt) return defaultRig();
+    const p = ((phase % 1) + 1) % 1;
+    return rt.fn(p);
   }
 
   // ======================================================================
@@ -999,6 +1508,8 @@
     POSES, POSE_BY_ID, evaluate, buildInfo,
     characterSVG, stickSVG: characterSVG, stickJoints, PALETTES,
     ROUTINES, ROUTINE_BY_ID, routineJoints, rigToJoints, dancerSVG, evaluateRoutine, routineLandmarks,
+    routineRig, makeIdolAnimator, idolAnimatorReset, idolAnimatorSetRoutine, idolAnimatorStep,
+    attachIdol, poseIdol, computeIdolGeom,
     bodyCheck, landmarkSeen,
     _EVAL: EVAL, _FEATURES: FEATURES, _NEUTRAL: NEUTRAL_FEATURES,
   };

@@ -39,6 +39,10 @@
   const state = {
     playerCount: 1,
     facing: 'user',
+    cameraDeviceId: null,
+    cameraDevices: [],
+    cameraHasLabels: false,
+    cameraIndex: -1,
     tlSpeed: 4,
     selectedTrack: null,
     filter: 0,
@@ -46,7 +50,11 @@
     customUrl: null,
     externalBpm: 120,
     fitMode: 'contain', // 'contain' = 🔍 넓게 보기 (default) · 'cover' = 🖼 꽉 채우기
+    // Hardware zoom (ultra-wide) state read from the active camera track's capabilities.
+    zoom: { supported: false, min: 1, max: 1, step: 0.1, value: 1, autoWide: false },
   };
+  // 60fps live-coach animation telemetry (used by the debug getter to verify smoothness).
+  const animStats = { frames: 0, times: [], transitions: 0, lastStepDeg: 0, maxStepDeg: 0, transitionMaxStepDeg: 0 };
 
   const game = {
     phase: 'idle', // idle | loading | error | ready | countdown | playing | paused | finishing | result
@@ -67,6 +75,7 @@
     lastDetect: 0,
     lastVideoTime: -1,
     cameraReady: false,
+    coachAnims: [],
     timelapse: null,
     tlUrl: null,
     wakeLock: null,
@@ -119,6 +128,8 @@
       'coach-mode', 'pose-count', 'pose-total', 'next-card', 'next-body', 'pose-timer-fill',
       'players-bar', 'countdown', 'pause-overlay', 'btn-resume', 'btn-switch-cam', 'btn-finish', 'btn-quit',
       'btn-pause-fit', 'btn-pause-fullscreen', 'btn-ready-fullscreen', 'btn-ready-fit', 'btn-result-fullscreen',
+      'btn-hud-zoom', 'btn-ready-zoom', 'btn-ready-cam', 'ready-cam-label',
+      'zoom-panel', 'zoom-close', 'zoom-value', 'zoom-range', 'zoom-min-label', 'zoom-max-label', 'zoom-wide-btn', 'zoom-reset-btn', 'zoom-note',
       'ready-music-note', 'toast',
       'loading-overlay', 'loading-spinner', 'loading-text', 'loading-sub', 'loading-bar-fill', 'loading-actions',
       'btn-loading-retry', 'btn-loading-demo', 'btn-loading-home',
@@ -347,9 +358,21 @@
       });
     });
     els.btnCamera.addEventListener('click', () => {
-      state.facing = state.facing === 'user' ? 'environment' : 'user';
-      els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
+      cycleCamera();
+      updateCameraLabels();
     });
+    // Zoom (화각 조절) controls in the play HUD and the ready bar
+    [els.btnHudZoom, els.btnReadyZoom].forEach((b) => { if (b) b.addEventListener('click', () => toggleZoomPanel()); });
+    if (els.zoomClose) els.zoomClose.addEventListener('click', () => toggleZoomPanel(false));
+    if (els.zoomRange) els.zoomRange.addEventListener('input', () => { applyZoom(els.zoomRange.value); });
+    if (els.zoomWideBtn) els.zoomWideBtn.addEventListener('click', () => { if (state.zoom && state.zoom.supported) applyZoom(state.zoom.min); });
+    if (els.zoomResetBtn) els.zoomResetBtn.addEventListener('click', () => { if (state.zoom && state.zoom.supported) applyZoom(Math.max(state.zoom.min, Math.min(state.zoom.max, 1))); });
+    if (els.btnReadyCam) els.btnReadyCam.addEventListener('click', () => { if (game.phase === 'ready') switchCameraInGame(); });
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => { refreshCameraList(); });
+    }
+    refreshCameraList();
+    updateZoomUI();
     els.speedSelect.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', () => {
         state.tlSpeed = Number(btn.dataset.speed);
@@ -720,6 +743,215 @@
   }
 
   // ---------------------------------------------------------------- camera
+  // Full-sensor 4:3 request: asking for 16:9 makes phones crop the sensor to a
+  // narrower band, so we ask for a 4:3 (1280x960) stream and keep the contain
+  // ("넓게 보기") fit so the widest possible field of view stays on screen.
+  function cameraWideConstraints() {
+    return { width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } };
+  }
+  function cameraAttempts() {
+    const wide = cameraWideConstraints();
+    const attempts = [];
+    const dev = state.cameraDeviceId;
+    if (dev) {
+      attempts.push({ audio: false, video: Object.assign({ deviceId: { exact: dev } }, wide, { frameRate: { ideal: 30 } }) });
+      attempts.push({ audio: false, video: Object.assign({ deviceId: { exact: dev } }, wide) });
+      attempts.push({ audio: false, video: { deviceId: { exact: dev } } });
+    }
+    attempts.push({ audio: false, video: Object.assign({ facingMode: { ideal: state.facing } }, wide, { frameRate: { ideal: 30 } }) });
+    attempts.push({ audio: false, video: Object.assign({ facingMode: { ideal: state.facing } }, wide) });
+    attempts.push({ audio: false, video: { facingMode: { ideal: state.facing }, width: { ideal: 1280 }, height: { ideal: 960 } } });
+    attempts.push({ audio: false, video: { facingMode: state.facing } });
+    attempts.push({ audio: false, video: true });
+    return attempts;
+  }
+
+  function activeCameraTrack() {
+    try { return camStream && camStream.getVideoTracks ? camStream.getVideoTracks()[0] || null : null; } catch (e) { return null; }
+  }
+
+  // Friendly names for video inputs: 전면 / 후면 / 후면 초광각 …
+  function classifyCameraDevice(label, index) {
+    const s = String(label || '').toLowerCase();
+    if (/ultra[\s_-]?wide|초광각|0\.5\s*x|광각/.test(s)) return '후면 초광각';
+    if (/front|전면|앞|selfie|user/.test(s)) return '전면';
+    if (/back|rear|후면|뒤|environment/.test(s)) return '후면';
+    if (/camera2\s*0\b/.test(s)) return '후면';
+    if (/camera2\s*1\b/.test(s)) return '전면';
+    if (/camera2\s*\d+/.test(s)) return null;
+    return null;
+  }
+  function cameraDisplayName() {
+    const list = state.cameraDevices || [];
+    if (list.length) {
+      const t = activeCameraTrack();
+      let id = null;
+      try { id = t && t.getSettings ? t.getSettings().deviceId : null; } catch (e) { /* ignore */ }
+      const cur = list.find((d) => d.deviceId && d.deviceId === id) || (state.cameraIndex >= 0 ? list[state.cameraIndex] : null);
+      if (cur && cur.name) return cur.name;
+    }
+    return state.facing === 'user' ? '전면' : '후면';
+  }
+  function updateCameraLabels() {
+    const name = cameraDisplayName();
+    if (els.cameraLabel) els.cameraLabel.textContent = name;
+    if (els.readyCamLabel) els.readyCamLabel.textContent = name;
+    if (els.btnSwitchCam) els.btnSwitchCam.textContent = `📷 카메라: ${name} ↺`;
+    const camBtn = els.btnCamera;
+    if (camBtn) camBtn.title = `카메라: ${name} — 누르면 다음 카메라로 바꿔요`;
+  }
+
+  async function refreshCameraList() {
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+      const all = await navigator.mediaDevices.enumerateDevices();
+      const vids = all.filter((d) => d.kind === 'videoinput');
+      const t = activeCameraTrack();
+      let curId = state.cameraDeviceId;
+      try { if (t && t.getSettings && t.getSettings().deviceId) curId = t.getSettings().deviceId; } catch (e) { /* ignore */ }
+      const hasLabels = vids.some((d) => d.label);
+      const backSeen = {};
+      const list = vids.map((d, i) => {
+        const label = d.label || '';
+        let name = classifyCameraDevice(label, i);
+        if (name === '후면') {
+          backSeen.back = (backSeen.back || 0) + 1;
+          if (backSeen.back === 1) name = '후면';
+          else if (backSeen.back === 2) name = '후면 2';
+          else name = `후면 ${backSeen.back}`;
+        }
+        if (name === '전면') {
+          backSeen.front = (backSeen.front || 0) + 1;
+          if (backSeen.front === 1) name = '전면';
+          else name = `전면 ${backSeen.front}`;
+        }
+        if (!name) {
+          if (hasLabels) name = label.length > 16 ? label.slice(0, 15) + '…' : label;
+          else name = !hasLabels && vids.length <= 1 ? '카메라' : `카메라 ${i + 1}`;
+        }
+        // Order: front → back → back ultrawide → the rest.
+        let rank = 3;
+        if (/^전면/.test(name)) rank = 0;
+        else if (name === '후면' || /^후면 \d/.test(name)) rank = 1;
+        else if (/초광각/.test(name)) rank = 2;
+        return { deviceId: d.deviceId || '', label, name, rank, order: i };
+      });
+      list.sort((a, b) => a.rank - b.rank || a.order - b.order);
+      state.cameraDevices = list;
+      state.cameraHasLabels = hasLabels && list.length > 0;
+      let idx = list.findIndex((d) => d.deviceId && d.deviceId === curId);
+      if (idx < 0 && list.length === 1) idx = 0;
+      state.cameraIndex = idx;
+      updateCameraLabels();
+    } catch (e) { /* enumerateDevices can be blocked — keep the facing toggle */ }
+  }
+
+  // Cycles through every available video input (전면 → 후면 → 후면 초광각 …).
+  // Before camera permission is granted (no labels yet) it falls back to front/back.
+  function cycleCamera() {
+    const list = state.cameraDevices || [];
+    // Real multi-camera cycling only once permission has revealed device labels;
+    // before that (no labels yet) fall back to the logical front/back toggle.
+    if (state.cameraHasLabels && list.length >= 2) {
+      const next = ((state.cameraIndex < 0 ? -1 : state.cameraIndex) + 1) % list.length;
+      state.cameraIndex = next;
+      const d = list[next];
+      if (d.deviceId) state.cameraDeviceId = d.deviceId;
+      if (/전면|front/i.test(d.name + ' ' + d.label)) state.facing = 'user';
+      else if (/후면|back|rear/i.test(d.name + ' ' + d.label)) state.facing = 'environment';
+    } else {
+      state.facing = state.facing === 'user' ? 'environment' : 'user';
+      state.cameraDeviceId = null;
+    }
+    updateCameraLabels();
+    return cameraDisplayName();
+  }
+
+  // ---- hardware zoom (ultra-wide / 광각 줌아웃) ---------------------------
+  function updateZoomUI() {
+    const z = state.zoom || { supported: false };
+    const on = !!z.supported;
+    [els.btnHudZoom, els.btnReadyZoom].forEach((b) => { if (b) b.classList.toggle('hidden', !on); });
+    if (els.zoomPanel && !on) els.zoomPanel.classList.add('hidden');
+    if (!on) return;
+    const val = z.value != null ? z.value : z.min || 1;
+    const dec = z.step && z.step < 0.1 ? 2 : 1;
+    const vTxt = val.toFixed(dec) + 'x';
+    const widest = z.min < 0.999 && Math.abs(val - z.min) < 0.02;
+    const wideTxt = widest ? `최대 광각 ${vTxt}` : vTxt;
+    if (els.btnReadyZoom) els.btnReadyZoom.textContent = `📷 화각 ${vTxt}`;
+    if (els.btnHudZoom) {
+      const t = els.btnHudZoom.querySelector('.zoom-text');
+      if (t) t.textContent = `화각 ${vTxt}`;
+      els.btnHudZoom.setAttribute('aria-label', `화각 조절 (광각 줌) — 현재 ${wideTxt}`);
+      els.btnHudZoom.title = `화각 조절 (광각 줌) — 현재 ${wideTxt}`;
+    }
+    if (els.zoomValue) els.zoomValue.textContent = wideTxt;
+    if (els.zoomRange) {
+      els.zoomRange.min = String(z.min);
+      els.zoomRange.max = String(z.max);
+      els.zoomRange.step = String(z.step || 0.1);
+      els.zoomRange.value = String(val);
+    }
+    if (els.zoomMinLabel) els.zoomMinLabel.textContent = z.min < 0.999 ? `최대 광각 ${z.min.toFixed(dec)}x` : `${z.min.toFixed(dec)}x`;
+    if (els.zoomMaxLabel) els.zoomMaxLabel.textContent = `${z.max.toFixed(dec)}x`;
+    if (els.zoomNote) {
+      els.zoomNote.textContent = z.min < 0.999
+        ? `이 기기는 ${z.min.toFixed(dec)}x 초광각까지 지원해요. 숫자가 작을수록 더 넓게 보여요.`
+        : '숫자가 작을수록 더 넓게(광각) 보여요.';
+    }
+  }
+  async function applyZoom(value) {
+    const track = activeCameraTrack();
+    const z = state.zoom || {};
+    if (!track || !z.supported) return false;
+    let v = Number(value);
+    if (!isFinite(v)) return false;
+    v = Math.max(z.min, Math.min(z.max, v));
+    if (z.step && z.step > 0) v = z.min + Math.round((v - z.min) / z.step) * z.step;
+    v = Math.round(v * 100) / 100;
+    let ok = false;
+    try { await track.applyConstraints({ advanced: [{ zoom: v }] }); ok = true; }
+    catch (e1) { try { await track.applyConstraints({ zoom: v }); ok = true; } catch (e2) { ok = false; } }
+    if (ok) {
+      let got = v;
+      try { const st = track.getSettings ? track.getSettings() : {}; if (st && st.zoom != null) got = st.zoom; } catch (e3) { /* ignore */ }
+      z.value = got;
+      updateZoomUI();
+    }
+    return ok;
+  }
+  function setupZoomFromTrack(track) {
+    let caps = {};
+    try { caps = track && track.getCapabilities ? track.getCapabilities() : {}; } catch (e) { caps = {}; }
+    const zc = caps && caps.zoom;
+    const supported = !!(zc && typeof zc.min === 'number' && typeof zc.max === 'number' && zc.max - zc.min > 0.001 && zc.min > 0);
+    let settings = {};
+    try { settings = track && track.getSettings ? track.getSettings() : {}; } catch (e) { settings = {}; }
+    state.zoom = {
+      supported,
+      min: supported ? zc.min : 1,
+      max: supported ? zc.max : 1,
+      step: supported ? (zc.step || 0.1) : 0.1,
+      value: supported ? (settings.zoom != null ? settings.zoom : zc.min) : 1,
+      autoWide: supported && zc.min < 0.999,
+    };
+    updateZoomUI();
+    // Ultra-wide hardware zoom-out (e.g. 0.5x/0.6x): apply the widest possible zoom automatically.
+    if (supported && zc.min < 0.999) {
+      return applyZoom(zc.min);
+    }
+    if (supported && settings.zoom != null) { state.zoom.value = settings.zoom; updateZoomUI(); }
+    return Promise.resolve(true);
+  }
+  function toggleZoomPanel(force) {
+    if (!els.zoomPanel) return;
+    if (!state.zoom || !state.zoom.supported) { els.zoomPanel.classList.add('hidden'); return; }
+    const show = force != null ? !!force : els.zoomPanel.classList.contains('hidden');
+    els.zoomPanel.classList.toggle('hidden', !show);
+    if (show) updateZoomUI();
+  }
+
   async function startCamera() {
     stopCamera();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -728,14 +960,7 @@
     if (!window.isSecureContext) {
       throw new Error('카메라를 쓰려면 HTTPS 주소로 열어야 해요. (GitHub Pages는 자동으로 HTTPS예요!)');
     }
-    // Ask for a wide 16:9 stream so 1~3 kids fit comfortably in the frame.
-    const wide = { width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } };
-    const attempts = [
-      { audio: false, video: Object.assign({ facingMode: { ideal: state.facing }, frameRate: { ideal: 30 } }, wide) },
-      { audio: false, video: Object.assign({ facingMode: { ideal: state.facing } }, wide) },
-      { audio: false, video: { facingMode: state.facing } },
-      { audio: false, video: true },
-    ];
+    const attempts = cameraAttempts();
     let lastErr = null;
     for (const constraints of attempts) {
       try {
@@ -745,6 +970,11 @@
         try { await video.play(); } catch (e) { /* muted inline autoplay */ }
         await waitFor(() => video.readyState >= 2 && video.videoWidth > 0, 2500);
         game.cameraReady = true;
+        // Device list (labels) becomes available after permission — refresh & set up zoom.
+        await refreshCameraList();
+        const track = activeCameraTrack();
+        try { await setupZoomFromTrack(track); } catch (e) { /* zoom is optional */ }
+        updateCameraLabels();
         return;
       } catch (e) { lastErr = e; }
     }
@@ -757,6 +987,8 @@
     }
     try { if (video && video.srcObject) video.srcObject = null; } catch (e) { /* ignore */ }
     game.cameraReady = false;
+    state.zoom = { supported: false, min: 1, max: 1, step: 0.1, value: 1, autoWide: false };
+    updateZoomUI();
   }
   function cameraErrorText(err) {
     const name = err && err.name;
@@ -1036,6 +1268,11 @@
     els.coachMode.dataset.short = `${blk.sectionLabel}·${blk.mode === 'point' ? '🔥포인트' : blk.mode === 'relay' ? '🔁릴레이' : (multi ? '🤝칼군무' : '🕺안무')}`;
     els.coachMode.textContent = multi ? `${blk.sectionLabel} · ${modeText(blk, multi)}` : `${blk.sectionLabel} · ${blk.beats}박 연속 안무`;
     game.coachLive = [];
+    const nowMs = performance.now();
+    const animFor = (pi) => {
+      if (!game.coachAnims) game.coachAnims = [];
+      return game.coachAnims[pi] || (game.coachAnims[pi] = DP.poses.makeIdolAnimator(pi));
+    };
     if (!multi) {
       const rt = routineOf(blk, 0);
       const card = document.createElement('div');
@@ -1047,7 +1284,9 @@
       wrap.appendChild(card);
       void card.offsetWidth;
       card.classList.add('flip-in');
-      game.coachLive.push({ el: card.querySelector('.pose-stick.live'), playerIdx: 0, routineId: rt.id });
+      const anim = animFor(0);
+      DP.poses.idolAnimatorSetRoutine(anim, rt.id, nowMs);
+      game.coachLive.push({ el: card.querySelector('.pose-stick.live'), playerIdx: 0, routineId: rt.id, blockIdx: idx, anim, parts: null });
     } else {
       for (let i = 0; i < n; i++) {
         const rt = routineOf(blk, i);
@@ -1060,7 +1299,9 @@
         wrap.appendChild(card);
         void card.offsetWidth;
         card.classList.add('flip-in');
-        game.coachLive.push({ el: card.querySelector('.coach-figure.live'), playerIdx: i, routineId: rt.id });
+        const anim = animFor(i);
+        DP.poses.idolAnimatorSetRoutine(anim, rt.id, nowMs);
+        game.coachLive.push({ el: card.querySelector('.coach-figure.live'), playerIdx: i, routineId: rt.id, blockIdx: idx, anim, parts: null });
       }
     }
     els.poseTimerFill.style.width = '100%';
@@ -1073,20 +1314,46 @@
     }
   }
 
-  // Live dancer painting: redraws every coach character at the current beat phase (~30fps).
+  // Live dancer painting: runs on EVERY requestAnimationFrame (60fps). Each frame
+  // samples the routine rig, passes it through the animator (cubic crossfade on
+  // routine change + frame-rate independent smoothing + landing cushion +
+  // hair/cloth follow-through) and updates the persistent SVG rig in place.
+  function resetAnimStats() {
+    animStats.frames = 0; animStats.times = []; animStats.transitions = 0;
+    animStats.lastStepDeg = 0; animStats.maxStepDeg = 0; animStats.transitionMaxStepDeg = 0;
+  }
   function paintCoachDancers(t, force) {
     const live = game.coachLive;
     if (!live || !live.length) return;
     const blk = game.timeline && game.timeline.blocks[game.blockIdx];
     if (!blk) return;
     const now = performance.now();
-    if (!force && now - (game.lastDancerPaint || 0) < 32) return;
     game.lastDancerPaint = now;
+    animStats.frames++;
+    animStats.times.push(now);
+    if (animStats.times.length > 120) animStats.times.shift();
+    let frameStep = 0, inTrans = false;
     for (const c of live) {
       if (!c.el) continue;
       const ph = DP.tracks.routinePhaseAt(game.song, blk, c.playerIdx, t);
-      c.el.innerHTML = DP.poses.dancerSVG(c.routineId, ph, { player: c.playerIdx, live: true });
+      const target = DP.poses.routineRig(c.routineId, ph);
+      if (!c.anim) {
+        c.anim = DP.poses.makeIdolAnimator(c.playerIdx);
+        DP.poses.idolAnimatorSetRoutine(c.anim, c.routineId, now);
+      }
+      if (!c.parts || c.parts.el !== c.el || !c.parts.svg || c.parts.svg.parentNode !== c.el) {
+        c.parts = DP.poses.attachIdol(c.el, c.playerIdx, { joints: DP.poses.routineJoints(c.routineId, ph) });
+      }
+      if (c.parts) {
+        const out = DP.poses.idolAnimatorStep(c.anim, target, now, { phase: ph, time: t });
+        DP.poses.poseIdol(c.parts, out.geom, out.meta);
+        if (c.anim.inTrans) inTrans = true;
+        if (c.anim.lastStepDeg > frameStep) frameStep = c.anim.lastStepDeg;
+      }
     }
+    animStats.lastStepDeg = frameStep;
+    if (frameStep > animStats.maxStepDeg) animStats.maxStepDeg = frameStep;
+    if (inTrans && frameStep > animStats.transitionMaxStepDeg) animStats.transitionMaxStepDeg = frameStep;
   }
 
   // ------------------------------------------------------- ready overlay
@@ -1142,6 +1409,8 @@
     els.btnDanceStart.classList.remove('armed');
     els.btnReadyDemo.classList.toggle('hidden', !!game.demo);
     els.btnStartAnyway.classList.toggle('hidden', !!game.demo);
+    if (els.btnReadyCam) els.btnReadyCam.classList.toggle('hidden', !!game.demo);
+    if (game.demo && els.zoomPanel) els.zoomPanel.classList.add('hidden');
     els.readyWaitNote.textContent = game.demo ? '준비 중…' : '카메라 화면을 확인하는 중…';
     refreshReadyMusicNote(song);
     updateReadyStatus();
@@ -1201,7 +1470,7 @@
     prepareTrackAudio(track); // start off-line pre-render right away (finishes during camera/AI load & ready wait)
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
-    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.demoLms = [];
+    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.coachAnims = []; resetAnimStats(); game.demoLms = [];
     game.t = 0; game.lastT = 0;
     game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
     game.detected = { landmarks: [], time: 0 };
@@ -1262,7 +1531,7 @@
     prepareTrackAudio(track);
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
-    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.demoLms = [];
+    game.blockIdx = -1; game.blockFinalized = true; game.slotIdx = -1; game._slotKey = ''; game._finalizedKey = ''; game.coachLive = []; game.coachAnims = []; resetAnimStats(); game.demoLms = [];
     game.t = 0; game.lastT = 0;
     game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
     game.detected = { landmarks: [], time: 0 };
@@ -1550,9 +1819,10 @@
 
   async function switchCameraInGame() {
     if (game.demo) return;
-    const prev = state.facing;
-    state.facing = state.facing === 'user' ? 'environment' : 'user';
-    els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
+    const prevFacing = state.facing;
+    const prevDevice = state.cameraDeviceId;
+    const prevIndex = state.cameraIndex;
+    cycleCamera();
     try {
       els.loadingOverlay.classList.remove('hidden');
       els.loadingCard.classList.remove('error');
@@ -1563,10 +1833,13 @@
       await startCamera();
       hideLoading();
     } catch (e) {
-      state.facing = prev;
-      els.cameraLabel.textContent = state.facing === 'user' ? '전면' : '후면';
-      try { await startCamera(); } catch (e2) { /* ignore */ }
+      state.facing = prevFacing;
+      state.cameraDeviceId = prevDevice;
+      state.cameraIndex = prevIndex;
+      updateCameraLabels();
+      try { state.cameraDeviceId = null; await startCamera(); } catch (e2) { /* ignore */ }
       hideLoading();
+      showToast('카메라를 바꾸지 못했어요. 이전 카메라로 계속해요.');
     }
   }
 
@@ -2097,6 +2370,29 @@
       updateZones,
       updateGame,
       paintCoachDancers,
+      resetAnimStats,
+      getAnimStats: () => {
+        const times = animStats.times || [];
+        const span = times.length > 1 ? times[times.length - 1] - times[0] : 0;
+        const fps = span > 0 ? ((times.length - 1) * 1000) / span : 0;
+        const avgIntervalMs = times.length > 1 ? span / (times.length - 1) : 0;
+        return {
+          frames: animStats.frames, fps: Math.round(fps * 10) / 10, avgIntervalMs: Math.round(avgIntervalMs * 100) / 100,
+          transitions: animStats.transitions, lastStepDeg: Math.round(animStats.lastStepDeg * 100) / 100,
+          maxStepDeg: Math.round(animStats.maxStepDeg * 100) / 100,
+          transitionMaxStepDeg: Math.round(animStats.transitionMaxStepDeg * 100) / 100,
+          coachAnimators: (game.coachAnims || []).map((a) => ({ player: a.player, transitions: a.transitions, maxStepDeg: Math.round(a.maxStepDeg * 100) / 100, transitionMaxStep: Math.round(a.lastTransitionMaxStep * 100) / 100, inTransition: !!a.inTransition, expr: a.expr, cushion: Math.round((a.cushion || 0) * 100) / 100 })),
+        };
+      },
+      // camera helpers (unit-testable in the console)
+      cameraAttempts,
+      classifyCameraDevice,
+      cycleCamera,
+      refreshCameraList,
+      updateCameraLabels,
+      getZoomState: () => Object.assign({}, state.zoom),
+      applyZoom,
+      toggleZoomPanel,
       finalizeSlot,
       gradeFromAccuracy,
       demoLandmarksFor,

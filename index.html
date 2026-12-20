@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#ff7ac8" />
-  <meta name="description" content="1~3명이 함께 카메라 앞에서 노래 박자에 맞춰 연속 안무를 춤추는 모션 인식 댄스 파티 게임. 2분 완곡 보컬 댄스곡 5곡 + 신스 31곡, 실시간 정확도 채점, 멀티 코치, 외부 노래 모드, 타임랩스 영상 저장 지원!" />
+  <meta name="description" content="1~3명이 함께 카메라 앞에서 노래 박자에 맞춰 연속 안무를 춤추는 모션 인식 댄스 파티 게임. 2분 완곡 보컬 댄스곡 20곡 + 신스 31곡, 실시간 정확도 채점, 멀티 코치, 외부 노래 모드, 타임랩스 영상 저장 지원!" />
   <title>💃 댄스 파티! - 모션 댄스 게임</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%83%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=20261220v" />
+  <link rel="stylesheet" href="./styles.css?v=20261221a" />
   <script>
     window.__pageErrors = [];
     window.addEventListener('error', function (e) {
@@ -37,7 +37,7 @@
           <p class="tagline">카메라 앞에서 온몸으로 추는 신나는 모션 댄스 게임 ✨</p>
           <div class="hero-chips">
             <span class="hero-chip">👥 1~3명</span>
-            <span class="hero-chip">🎤 보컬 5곡 + 신스 31곡 · 2분 완곡</span>
+            <span class="hero-chip">🎤 보컬 20곡 + 신스 31곡 · 2분 완곡</span>
             <span class="hero-chip">🕺 연속 안무 12종</span>
             <span class="hero-chip">🧑‍🏫 멀티 코치</span>
             <span class="hero-chip">📊 실시간 정확도 채점</span>
@@ -137,6 +137,7 @@
           <div class="hud-right">
             <div class="rec-pill"><span class="rec-dot"></span>REC <b id="rec-speed">4배속</b> · <b id="rec-frames">0</b>컷</div>
             <div class="hud-time" id="hud-time">0:00 / 0:00</div>
+            <button class="icon-btn fs-icon-btn zoom-icon-btn hidden" id="btn-hud-zoom" type="button" aria-label="화각 조절 (광각 줌)" title="화각 조절 (광각 줌)">📷 <span class="zoom-text">화각</span></button>
             <button class="icon-btn fs-icon-btn js-fs-toggle" id="btn-fullscreen" type="button" aria-label="전체 화면 켜기" aria-pressed="false" title="전체 화면"><span class="fs-icon">⛶</span><span class="fs-text">전체화면</span></button>
             <button class="icon-btn" id="btn-pause" type="button" aria-label="일시정지">⏸</button>
           </div>
@@ -160,6 +161,22 @@
         <div class="players-bar" id="players-bar"></div>
 
         <div class="countdown hidden" id="countdown">3</div>
+
+        <!-- 📷 화각 조절 (광각 줌) panel: only enabled on cameras whose track exposes zoom capabilities -->
+        <div class="zoom-panel hidden" id="zoom-panel" role="dialog" aria-label="화각 조절 (광각 줌)">
+          <div class="zoom-head">
+            <span class="zoom-title">📷 화각 조절 <small>(광각 줌)</small></span>
+            <button class="zoom-close" id="zoom-close" type="button" aria-label="화각 조절 닫기">✕</button>
+          </div>
+          <div class="zoom-value" id="zoom-value">1.0x</div>
+          <input class="zoom-range" id="zoom-range" type="range" min="1" max="1" step="0.1" value="1" aria-label="광각 줌 배율" />
+          <div class="zoom-ends"><span id="zoom-min-label">광각</span><span id="zoom-max-label">줌인</span></div>
+          <div class="zoom-btns">
+            <button class="mini-btn zoom-wide" id="zoom-wide-btn" type="button">📷 최대 광각</button>
+            <button class="mini-btn" id="zoom-reset-btn" type="button">1x 기본</button>
+          </div>
+          <p class="zoom-note" id="zoom-note">숫자가 작을수록 더 넓게(광각) 보여요.</p>
+        </div>
 
         <div class="overlay hidden" id="pause-overlay">
           <div class="overlay-card">
@@ -204,6 +221,8 @@
               <button class="big-btn ready-start-btn" id="btn-dance-start" type="button" disabled>💃 댄스 시작!</button>
               <button class="mini-btn fs js-fs-toggle" id="btn-ready-fullscreen" type="button" aria-label="전체 화면 켜기" aria-pressed="false"><span class="fs-icon">⛶</span> <span class="fs-text">전체화면</span></button>
               <button class="mini-btn fit fit-toggle-btn" id="btn-ready-fit" type="button" aria-label="화면 맞춤: 넓게 보기"><span class="fit-text">🔍 넓게 보기</span></button>
+              <button class="mini-btn zoom-mini hidden" id="btn-ready-zoom" type="button" aria-label="화각 조절 (광각 줌)">📷 화각 1.0x</button>
+              <button class="mini-btn cam-mini" id="btn-ready-cam" type="button" aria-label="카메라 바꾸기">📷 <b id="ready-cam-label">전면</b> ↺</button>
               <div class="ready-mini-btns">
                 <button class="mini-btn" id="btn-start-anyway" type="button" aria-label="인원이 덜 잡혀도 바로 시작">▶ 바로 시작</button>
                 <button class="mini-btn demo" id="btn-ready-demo" type="button" aria-label="카메라 없이 데모로 보기">🎮 데모</button>
@@ -250,9 +269,9 @@
   </div>
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script src="./js/poses.js?v=20261220v"></script>
-  <script src="./js/tracks.js?v=20261220v"></script>
-  <script src="./js/timelapse.js?v=20261220v"></script>
-  <script src="./js/app.js?v=20261220v"></script>
+  <script src="./js/poses.js?v=20261221a"></script>
+  <script src="./js/tracks.js?v=20261221a"></script>
+  <script src="./js/timelapse.js?v=20261221a"></script>
+  <script src="./js/app.js?v=20261221a"></script>
 </body>
 </html>

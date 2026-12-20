@@ -1,4 +1,4 @@
-/* Dance Party - original Web Audio dance tracks (31 synth songs incl. 4 K-POP style) + 5 Korean vocal dance songs (MP3) + multi-coach choreography mapping */
+/* Dance Party - original Web Audio dance tracks (31 synth songs incl. 4 K-POP style) + 20 Korean vocal dance songs (MP3) + multi-coach choreography mapping */
 (function () {
   'use strict';
   const DP = (window.DP = window.DP || {});
@@ -32,6 +32,21 @@
     { title: '네온 디스코', emoji: '🪩', style: 'disco', bpm: 118, difficulty: 2, key: 62, prog: [1, 6, 4, 5], seed: 903, target: 52, tag: '디스코', audioUrl: 'assets/songs/vocal-neon-disco.mp3', hasVocals: true, durationSec: 118 },
     { title: '썸머 파티', emoji: '🏖️', style: 'tropical', bpm: 115, difficulty: 1, key: 63, prog: [1, 5, 6, 4], seed: 904, target: 54, tag: '트로피컬', audioUrl: 'assets/songs/vocal-summer-party.mp3', hasVocals: true, durationSec: 121 },
     { title: '일렉트로 펀', emoji: '⚡', style: 'synthpop', bpm: 126, difficulty: 2, key: 66, prog: [6, 4, 1, 5], seed: 905, target: 50, tag: '일렉트로', audioUrl: 'assets/songs/vocal-electro-fun.mp3', hasVocals: true, durationSec: 120 },
+    { title: '하트 시그널', emoji: '💖', style: 'kpop', bpm: 122, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 906, target: 50, tag: 'K-POP 아이돌', audioUrl: 'assets/songs/vocal-06-heart-signal.mp3', hasVocals: true, durationSec: 120 },
+    { title: '무지개 하이틴', emoji: '🌈', style: 'bubble', bpm: 128, difficulty: 1, key: 65, prog: [1, 4, 5, 4], seed: 907, target: 50, tag: '하이틴 댄스', audioUrl: 'assets/songs/vocal-07-rainbow-highteen.mp3', hasVocals: true, durationSec: 120 },
+    { title: '레트로 선데이', emoji: '📼', style: 'synthpop', bpm: 116, difficulty: 2, key: 62, prog: [6, 4, 1, 5], seed: 908, target: 52, tag: '뉴트로 신스팝', audioUrl: 'assets/songs/vocal-08-retro-sunday.mp3', hasVocals: true, durationSec: 120 },
+    { title: '부기 나이트', emoji: '🕺', style: 'disco', bpm: 118, difficulty: 2, key: 60, prog: [1, 6, 4, 5], seed: 909, target: 52, tag: '펑크 디스코', audioUrl: 'assets/songs/vocal-09-bogie-night.mp3', hasVocals: true, durationSec: 118 },
+    { title: '별빛 하우스', emoji: '🪩', style: 'disco', bpm: 124, difficulty: 2, key: 63, prog: [1, 5, 6, 4], seed: 910, target: 50, tag: '하우스 댄스', audioUrl: 'assets/songs/vocal-10-starlight-house.mp3', hasVocals: true, durationSec: 120 },
+    { title: '고 고 치어', emoji: '📣', style: 'bubble', bpm: 132, difficulty: 1, key: 67, prog: [1, 4, 5, 4], seed: 911, target: 48, tag: '치어리딩 팝', audioUrl: 'assets/songs/vocal-11-go-go-cheer.mp3', hasVocals: true, durationSec: 120 },
+    { title: '썸머탐', emoji: '🏝️', style: 'tropical', bpm: 104, difficulty: 1, key: 61, prog: [1, 5, 6, 4], seed: 912, target: 54, tag: '썸머 레게톤', audioUrl: 'assets/songs/vocal-12-summertam.mp3', hasVocals: true, durationSec: 120 },
+    { title: '네온 시티', emoji: '🌃', style: 'synthpop', bpm: 112, difficulty: 2, key: 65, prog: [6, 4, 1, 5], seed: 913, target: 54, tag: '시티팝 댄스', audioUrl: 'assets/songs/vocal-13-neon-city.mp3', hasVocals: true, durationSec: 121 },
+    { title: '키즈 파티', emoji: '🎈', style: 'bubble', bpm: 130, difficulty: 1, key: 64, prog: [1, 4, 5, 4], seed: 914, target: 48, tag: '키즈 파티', audioUrl: 'assets/songs/vocal-14-kids-party.mp3', hasVocals: true, durationSec: 120 },
+    { title: '스타 러시', emoji: '🚀', style: 'synthpop', bpm: 128, difficulty: 2, key: 66, prog: [6, 4, 1, 5], seed: 915, target: 50, tag: '일렉트로 하우스', audioUrl: 'assets/songs/vocal-15-star-rush.mp3', hasVocals: true, durationSec: 120 },
+    { title: '점핑 점핑', emoji: '💜', style: 'kpop', bpm: 126, difficulty: 2, key: 63, prog: [1, 6, 4, 5], seed: 916, target: 50, tag: 'K-POP 아이돌', audioUrl: 'assets/songs/vocal-16-jumping-jumping.mp3', hasVocals: true, durationSec: 118 },
+    { title: '러브 레시피', emoji: '🍓', style: 'bubble', bpm: 120, difficulty: 1, key: 66, prog: [1, 5, 6, 4], seed: 917, target: 50, tag: '하이틴 댄스', audioUrl: 'assets/songs/vocal-17-love-recipe.mp3', hasVocals: true, durationSec: 116 },
+    { title: '펑키 타운', emoji: '🎷', style: 'funk', bpm: 114, difficulty: 2, key: 61, prog: [1, 6, 4, 5], seed: 918, target: 54, tag: '펑크 디스코', audioUrl: 'assets/songs/vocal-18-funky-town.mp3', hasVocals: true, durationSec: 120 },
+    { title: '썸 쿨 하우스', emoji: '💫', style: 'disco', bpm: 122, difficulty: 2, key: 60, prog: [1, 4, 5, 4], seed: 919, target: 52, tag: '하우스 댄스', audioUrl: 'assets/songs/vocal-19-some-cool-house.mp3', hasVocals: true, durationSec: 120 },
+    { title: '파이팅! 챔피언', emoji: '🏆', style: 'kpop', bpm: 134, difficulty: 3, key: 68, prog: [1, 4, 5, 4], seed: 920, target: 48, tag: '치어리딩 응원가', audioUrl: 'assets/songs/vocal-20-fighting-champion.mp3', hasVocals: true, durationSec: 120 },
   ];
 
   // ------------------------------------------------------------ track list

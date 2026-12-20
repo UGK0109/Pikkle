@@ -395,7 +395,7 @@ button { font-family: inherit; }
   box-shadow: 0 5px 0 rgba(0, 0, 0, .22), 0 0 18px rgba(0, 0, 0, .18);
   padding: 4px 6px 6px;
   display: flex; flex-direction: column; align-items: center;
-  width: clamp(108px, 19vw, 196px);
+  width: clamp(114px, 20vw, 208px);
   overflow: hidden;
 }
 .coach-card.multi.point { background: linear-gradient(180deg, #ffffff 0%, #fff1f8 100%); box-shadow: 0 5px 0 rgba(0, 0, 0, .22), 0 0 0 2px rgba(255, 79, 163, .4); }
@@ -404,7 +404,7 @@ button { font-family: inherit; }
 .coach-card[data-p="2"] .coach-badge { color: #4a3200; text-shadow: none; }
 .coach-tag { font-weight: 900; font-size: clamp(.56rem, 1.6vmin, .78rem); color: #8a5bd6; white-space: nowrap; }
 .coach-card.point .coach-tag { color: #e01a7e; }
-.coach-figure { width: 100%; height: clamp(96px, 25vmin, 190px); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.coach-figure { width: 100%; height: clamp(104px, 27vmin, 212px); display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .coach-figure .dancer-svg { width: 100%; height: 100%; }
 .coach-pose { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; }
 .coach-emoji { font-size: clamp(.92rem, 2.6vmin, 1.35rem); line-height: 1; flex: none; }
@@ -431,7 +431,7 @@ button { font-family: inherit; }
 .pose-index b { color: #4a1687; font-family: var(--font-display); font-size: 1.2em; }
 .pose-hint { background: #f1e9ff; border-radius: 999px; padding: 2px 10px; color: #5b2ba6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
 .pose-main { display: flex; align-items: center; justify-content: center; gap: 8px; }
-.pose-stick { width: clamp(86px, 19vmin, 158px); height: clamp(106px, 23vmin, 196px); flex: none; }
+.pose-stick { width: clamp(96px, 20vmin, 172px); height: clamp(118px, 25vmin, 212px); flex: none; }
 .pose-title-wrap { display: flex; flex-direction: column; align-items: flex-start; }
 .pose-emoji { font-size: clamp(1.3rem, 3.4vmin, 2rem); line-height: 1.1; }
 .pose-name { font-family: var(--font-display); font-size: clamp(1.4rem, 4.6vmin, 2.6rem); color: #34125e; line-height: 1.05; white-space: nowrap; }
@@ -675,12 +675,12 @@ button { font-family: inherit; }
   .pose-overlay { flex-direction: column; align-items: center; gap: 6px; top: calc(60px + env(safe-area-inset-top)); width: 96vw; }
   .coach-panel { max-width: 96vw; }
   .coach-card.multi { width: clamp(100px, 30vw, 176px); padding: 4px 4px 6px; }
-  .coach-figure { height: clamp(108px, 26vh, 180px); }
+  .coach-figure { height: clamp(118px, 28vh, 196px); }
   .coach-name { font-size: clamp(.72rem, 3.2vw, 1rem); }
   .coach-emoji { font-size: clamp(.85rem, 3.8vw, 1.15rem); }
   .coach-tag { font-size: clamp(.52rem, 2.5vw, .72rem); }
   .pose-card { min-width: min(86vw, 380px); }
-  .pose-stick { width: clamp(104px, 30vmin, 190px); height: clamp(130px, 36vmin, 230px); }
+  .pose-stick { width: clamp(112px, 32vmin, 200px); height: clamp(140px, 39vmin, 246px); }
   .next-card { flex-direction: column; gap: 3px; padding: 5px 10px; min-width: 0; max-width: 94vw; margin-top: 0; }
   .next-body { flex-direction: row; gap: 6px; align-items: center; }
   .next-stick { width: 46px; height: 56px; }
@@ -747,7 +747,7 @@ button { font-family: inherit; }
   .coach-cards { gap: 5px; }
   .coach-card.multi {
     display: grid;
-    grid-template-columns: clamp(56px, 16.5vh, 108px) minmax(0, 1fr);
+    grid-template-columns: clamp(62px, 19.5vh, 116px) minmax(0, 1fr);
     grid-template-rows: auto auto;
     align-items: center; column-gap: 4px; row-gap: 0;
     width: clamp(104px, calc((100vw - 368px) / var(--n, 1)), 184px);
@@ -755,7 +755,7 @@ button { font-family: inherit; }
     border-width: 2px; border-radius: 12px;
     box-shadow: 0 2px 0 rgba(0, 0, 0, .22), 0 0 10px rgba(0, 0, 0, .16);
   }
-  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(62px, 18vh, 122px); overflow: visible; }
+  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(70px, 20.5vh, 132px); overflow: visible; }
   .coach-top { grid-column: 2; }
   .coach-badge { font-size: clamp(.56rem, 1.6vh, .82rem); padding: 0 6px; }
   .coach-tag { font-size: clamp(.46rem, 1.3vh, .64rem); }
@@ -766,7 +766,7 @@ button { font-family: inherit; }
   .pose-card { min-width: 0; max-width: 46vw; padding: 3px 8px 5px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, .3), 0 0 0 3px var(--pose-color); }
   .pose-head { font-size: clamp(.5rem, 1.35vh, .66rem); margin-bottom: 0; }
   .pose-main { gap: 5px; }
-  .pose-stick { width: clamp(64px, 18vh, 120px); height: clamp(76px, 22vh, 146px); }
+  .pose-stick { width: clamp(70px, 19.5vh, 126px); height: clamp(84px, 24vh, 156px); }
   .pose-emoji { font-size: clamp(.72rem, 2vh, 1.1rem); }
   .pose-name { font-size: clamp(.86rem, 2.7vh, 1.4rem); }
   .coach-move-tag { margin-top: 1px; font-size: clamp(.5rem, 1.35vh, .68rem); padding: 1px 6px; }
@@ -845,6 +845,42 @@ button { font-family: inherit; }
 @media (orientation: landscape) and (min-width: 900px) {
   .home-scroll { max-width: 1180px; }
 }
+
+/* ============================== CAMERA ZOOM (화각 조절) ============================== */
+.icon-btn.zoom-icon-btn { width: auto; min-width: 46px; padding: 0 11px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-size: clamp(.66rem, 1.8vmin, .84rem); font-weight: 900; white-space: nowrap; background: rgba(0, 88, 128, .58); border-color: rgba(190, 240, 255, .85); }
+.icon-btn.zoom-icon-btn:active { transform: translateY(1px); }
+.mini-btn.zoom-mini { background: linear-gradient(90deg, #d9fbff, #e6fff4); color: #0b6a8f; border-color: #a9ecff; box-shadow: 0 2px 0 #a9ecff; font-weight: 900; }
+.mini-btn.zoom-mini:active { box-shadow: 0 1px 0 #a9ecff; }
+.mini-btn.cam-mini { background: #fff7e0; border-color: #ffe0a3; color: #7a4a00; box-shadow: 0 2px 0 #f2cc7e; }
+.mini-btn.cam-mini b { font-weight: 900; }
+.zoom-panel { position: absolute; z-index: 26; right: 12px; top: calc(58px + env(safe-area-inset-top)); width: min(86vw, 286px); padding: 11px 13px 10px; border-radius: 20px; background: rgba(255, 255, 255, .97); border: 2px solid #bfeeff; box-shadow: 0 14px 34px rgba(10, 20, 50, .38), 0 0 0 4px rgba(46, 197, 255, .18); color: #2e1454; }
+.zoom-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.zoom-title { font-family: var(--font-display); font-size: clamp(.86rem, 2.3vmin, 1.04rem); color: #0b5e88; }
+.zoom-title small { font-family: var(--font-body); font-weight: 800; color: #5b8aa8; font-size: .78em; }
+.zoom-close { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #d9ecf7; background: #f2fbff; color: #0b5e88; font-weight: 900; cursor: pointer; line-height: 1; }
+.zoom-value { text-align: center; font-family: var(--font-display); font-size: clamp(1.15rem, 3.4vmin, 1.5rem); color: #d61f7f; margin: 2px 0; }
+.zoom-range { width: 100%; accent-color: #19a7e0; height: 30px; cursor: pointer; }
+.zoom-ends { display: flex; justify-content: space-between; font-weight: 800; font-size: .66rem; color: #5b6f96; margin-top: -4px; }
+.zoom-btns { display: flex; gap: 6px; justify-content: center; margin-top: 8px; }
+.zoom-btns .mini-btn { min-height: 32px; padding: 3px 10px; font-size: clamp(.62rem, 1.7vmin, .78rem); }
+.mini-btn.zoom-wide { background: linear-gradient(90deg, #2ec5ff, #4ff0cf); color: #063a57; border-color: transparent; box-shadow: 0 2px 0 #1799c9; }
+.zoom-note { margin: 7px 0 0; font-weight: 700; font-size: clamp(.58rem, 1.6vmin, .72rem); color: #6a6f9c; text-align: center; line-height: 1.35; }
+@media (orientation: portrait) and (max-width: 480px) {
+  .hud-right .zoom-icon-btn .zoom-text { display: none; }
+  .hud-right .zoom-icon-btn { min-width: 32px; width: 32px; padding: 0; }
+  .zoom-panel { right: 8px; top: calc(48px + env(safe-area-inset-top)); }
+}
+@media (orientation: landscape) and (max-height: 800px) {
+  .hud-right .zoom-icon-btn .zoom-text { display: none; }
+  .hud-right .zoom-icon-btn { padding: 0; min-width: clamp(34px, 6.5vh, 42px); height: clamp(34px, 6.5vh, 42px); }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .zoom-panel { top: calc(46px + env(safe-area-inset-top)); width: min(78vw, 262px); padding: 8px 11px 8px; }
+  .zoom-value { font-size: 1.05rem; margin: 0; }
+  .zoom-range { height: 24px; }
+  .zoom-note { margin-top: 4px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dancer-svg, .float-e, .blob, .logo-dance, .start-btn, .ready-start-btn, .rec-dot, .coach-mode { animation: none !important; }
 }
