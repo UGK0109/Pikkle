@@ -520,7 +520,7 @@
   }
   // Korean vocal songs are real MP3 files: fetch → decodeAudioData → AudioBuffer.
   // The decoded buffer goes through the same single AudioBufferSourceNode path as
-  // the pre-rendered synth tracks, so playback stays smooth under MediaPipe load.
+  // the offline pre-rendered fallback buffers, so playback stays smooth under MediaPipe load.
   async function loadVocalAudioBuffer(track) {
     if (!engine) ensureEngineInGesture();
     const ctx = engine && engine.ctx;
@@ -2334,7 +2334,7 @@
     cacheEls();
     video = els.camVideo;
     initHome();
-    // The first vocal song is selected by default; all synth songs remain selectable.
+    // The first vocal song is selected by default (every song in the list is vocal).
     if (!state.selectedTrack && DP.tracks.TRACKS.length) state.selectedTrack = DP.tracks.TRACKS[0];
     renderTracks();
     requestAnimationFrame(loop);
