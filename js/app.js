@@ -778,6 +778,7 @@
   }
   function hideReadyOverlay() {
     els.readyOverlay.classList.add('hidden');
+    els.screenStage.classList.remove('ready-mode');
   }
 
   function showReadyOverlay() {
@@ -786,6 +787,7 @@
     ready.allReady = false;
     ready.lastNote = null;
     els.readyOverlay.classList.remove('hidden');
+    els.screenStage.classList.add('ready-mode');
     els.readyCard.classList.toggle('demo', !!game.demo);
     els.readyKicker.textContent = game.demo
       ? '🎮 데모 모드 준비 완료!'
@@ -797,7 +799,7 @@
       ? '댄스 코치·점수·타임랩스 전체 흐름을 카메라 없이 체험할 수 있어요.'
       : (song && song.isExternal
         ? `TV·다른 기기에서 노래를 재생할 준비가 되면 [댄스 시작!]을 눌러 주세요. (무음 · ${song.bpm} BPM)`
-        : '각 구역에 사람이 인식되면 ✅ 로 바뀌고, 모두 인식되면 [댄스 시작!] 버튼이 켜져요.');
+        : '카메라 화면을 보며 각 구역에 서 주세요. 모두 인식되면 [댄스 시작!] 버튼이 켜져요.');
     els.readyBadges.innerHTML = '';
     for (let i = 0; i < n; i++) {
       const d = document.createElement('div');
@@ -824,10 +826,9 @@
     if (el.dataset.on === key) return;
     el.dataset.on = key;
     el.classList.toggle('ok', on);
-    const name = PLAYER_COLORS[pIdx].name;
     el.querySelector('.rb-state').textContent = on
-      ? (game.demo ? `${name} 데모 준비 완료` : `${name} 인식 완료`)
-      : `${name} 구역에 서 주세요…`;
+      ? (game.demo ? '데모 준비 완료' : '인식 완료')
+      : '구역에 서 주세요…';
     el.querySelector('.rb-icon').textContent = on ? '✅' : '⏳';
   }
 
@@ -851,8 +852,8 @@
     for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('dim', !z[i]);
     const allReady = ok === n;
     const note = allReady
-      ? (game.demo ? '🎉 데모 준비 완료! [댄스 시작!]을 눌러 주세요!' : '🎉 모두 인식됐어요! [댄스 시작!]을 눌러 주세요!')
-      : `${n - ok}명 더 인식되면 [댄스 시작!] 버튼이 켜져요.`;
+      ? (game.demo ? '🎉 데모 준비 완료!' : '🎉 모두 인식됐어요!')
+      : `${n - ok}명 더 인식되면 시작할 수 있어요`;
     if (allReady !== ready.allReady || note !== ready.lastNote) {
       ready.allReady = allReady;
       ready.lastNote = note;
@@ -1202,7 +1203,7 @@
     stopCamera();
     els.pauseOverlay.classList.add('hidden');
     els.loadingOverlay.classList.add('hidden');
-    els.readyOverlay.classList.add('hidden');
+    hideReadyOverlay();
     els.countdown.classList.add('hidden');
     readyResolver = null;
     game.phase = 'idle';

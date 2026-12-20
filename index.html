@@ -183,21 +183,25 @@
           </div>
         </div>
 
+        <!-- Ready dock: transparent overlay + compact floating bar at the top edge so the
+             live camera feed, zone dividers, skeletons and zone labels stay fully visible. -->
         <div class="overlay ready-overlay hidden" id="ready-overlay">
-          <div class="overlay-card ready-card" id="ready-card">
+          <div class="ready-bar ready-card" id="ready-card">
             <div class="ready-head">
-              <div class="ready-kicker" id="ready-kicker">📷 카메라 준비 완료!</div>
-              <h2 id="ready-title">각 구역에 서 주세요!</h2>
-              <p class="ready-sub" id="ready-sub">모든 플레이어가 인식되면 [댄스 시작!] 버튼이 켜져요.</p>
+              <span class="ready-kicker" id="ready-kicker">📷 카메라 준비 완료!</span>
+              <h2 class="ready-title" id="ready-title">각 구역에 서 주세요!</h2>
             </div>
             <div class="ready-badges" id="ready-badges"></div>
             <div class="ready-wait-note" id="ready-wait-note">카메라 화면을 확인하는 중…</div>
-            <button class="big-btn ready-start-btn" id="btn-dance-start" type="button" disabled>💃 댄스 시작!</button>
-            <div class="ready-mini-btns">
-              <button class="mini-btn" id="btn-start-anyway" type="button">▶ 인원이 덜 잡혀도 바로 시작</button>
-              <button class="mini-btn demo" id="btn-ready-demo" type="button">🎮 카메라 없이 데모로 보기</button>
-              <button class="mini-btn ghost" id="btn-ready-home" type="button">🏠 홈으로</button>
+            <div class="ready-actions">
+              <button class="big-btn ready-start-btn" id="btn-dance-start" type="button" disabled>💃 댄스 시작!</button>
+              <div class="ready-mini-btns">
+                <button class="mini-btn" id="btn-start-anyway" type="button" aria-label="인원이 덜 잡혀도 바로 시작">▶ 바로 시작</button>
+                <button class="mini-btn demo" id="btn-ready-demo" type="button" aria-label="카메라 없이 데모로 보기">🎮 데모</button>
+                <button class="mini-btn ghost" id="btn-ready-home" type="button" aria-label="홈으로">🏠 홈</button>
+              </div>
             </div>
+            <p class="ready-sub" id="ready-sub">모든 플레이어가 인식되면 [댄스 시작!] 버튼이 켜져요.</p>
           </div>
         </div>
       </div>
