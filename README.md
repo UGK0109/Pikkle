@@ -16,7 +16,7 @@
 | 💃 가상 아이돌 댄서 캐릭터 (60fps) | 예쁜 얼굴형·반짝이는 눈·눈썹·윙크/미소/깜빡임 표정, 앞머리·뒷머리(1P 하이포니테일 · 2P 트윈테일 · 3P 숏 스트릿)·하이라이트·머리핀/헤드밴드, 목·입체 저지·벨트/체인·플리츠 스커트·카고 팬츠·스니커즈까지 갖춘 스타일라이즈드 아이돌 SVG. 1P 민트·스카이 블루 K-POP · 2P 코랄·핑크 아이돌 · 3P 골드·퍼플 스트릿. **매 프레임 `requestAnimationFrame`(60fps)** 으로 영속 SVG 리그의 본(bone) 트랜스폼만 갱신하고, 리그를 큐빅 이징으로 크로스페이드 + 프레임률 독립 지수 평활해 동작 전환의 끊김을 없앴습니다. 착지 시 무릎 쿠션, 130ms 한 박자 늦게 따라오는 머리카락·옷자락 팔로우 스루, 무대 바닥 그림자까지 구현 |
 | 🧑‍🏫 멀티 코치 (2P/3P) | 1P는 코치 1명, 2P/3P는 코치 2~3명이 나란히 표시. **칼군무 구간**은 모두 같은 안무, **포인트 구간**은 `1P K-POP 웨이브 / 2P 로봇 스텝 / 3P 롤링 암 & 하트`처럼 서로 다른 안무, **릴레이 구간**은 같은 안무를 박자마다 교대(위상 차)로 추는 율동이 배정되어 각자 자기 코치를 따라 하고 개별 판정 |
 | 📊 실시간 정확도 채점 | 코치가 그 박자에 취하는 목표 포즈(양팔·다리·몸통 기울기·어깨 기울기)와 카메라 속 플레이어 관절을 실시간 비교해 **정확도 0~100%**를 계산. 2박자마다 `PERFECT! / GREAT! / GOOD / NICE / 아쉬워요` 판정 + 콤보·점수. 양쪽 어깨와 최소 한쪽 팔꿈치·손목이 `visibility ≥ 0.45`이면서 실제 화면 안에 있을 때만 채점하고, 얼굴만 보이면 **0%·점수 없음** + `"팔이 안 보여요!"` 안내 |
-| 🎤 보컬 댄스곡 20곡 + 🎵 오리지널 신스 31곡 · 약 2분 완곡 | 한국어 가사·보컬이 들어간 오리지널 댄스곡 **20곡**(`assets/songs/vocal-*.mp3`, K-POP 아이돌·하이틴·뉴트로 신스팝·펑크 디스코·하우스·치어리딩·썸머 레게톤·시티팝·키즈 파티·일렉트로 하우스·응원가, 약 116~121초)이 목록 맨 앞에 있고 카드에 `🎤 가사·보컬` 배지가 표시됩니다. MP3는 `fetch` → `decodeAudioData`로 AudioBuffer를 받아 같은 `AudioBufferSourceNode` 경로로 끊김 없이 재생(불러오는 중 `"🎤 보컬 음원 불러오는 중..."` 표시, 실패 시 신스 폴백). 아래 31곡은 Web Audio API로 합성하는 저작권 걱정 없는 댄스곡(버블팝·디스코·트로피컬·칩튠·신스팝·펑키·K-POP). BPM 104~142, ★1~3 난이도, **모든 곡 115~135초(약 2분) 완곡 구조**: 인트로 → 1절 → 프리코러스 → 후렴 → 브릿지 → 2절 → 2절 후렴 → 엔딩. 곡 시작 전에 `OfflineAudioContext`(22,050Hz 모노, 2마디 청크 + 안전 리미터)로 **단일 AudioBuffer로 미리 렌더링**해 재생 중에는 `AudioBufferSourceNode` 1개만 돌리므로, AI 추론이 무거워도 음악이 끊기지 않음(미지원 환경만 실시간 스케줄러로 폴백) |
+| 🎤 보컬 31곡 · 2분 완곡 | 한국어 가사·보컬이 들어간 오리지널 댄스곡 **31곡**(`assets/songs/vocal-*.mp3`, K-POP 아이돌·하이틴·뉴트로 신스팝·펑크 디스코·하우스·치어리딩·썸머 레게톤·시티팝·키즈 파티·일렉트로 하우스·일렉트로 팝·트로피컬·응원가 등, 약 117~121초)이 목록에 있고 카드에 `🎤 가사·보컬` 배지가 표시됩니다. MP3는 `fetch` → `decodeAudioData`로 AudioBuffer를 받아 같은 `AudioBufferSourceNode` 경로로 끊김 없이 재생(불러오는 중 `"🎤 보컬 음원 불러오는 중..."` 표시). BPM 104~134, ★1~3 난이도, **모든 곡 약 2분 완곡 구조**: 인트로 → 1절 → 프리코러스 → 후렴 → 브릿지 → 2절 → 2절 후렴 → 엔딩. 곡 시작 전에 MP3를 **단일 AudioBuffer로 미리 디코딩**해 재생 중에는 `AudioBufferSourceNode` 1개만 돌리므로, AI 추론이 무거워도 음악이 끊기지 않음. 네트워크 오류 등으로 MP3를 불러오지 못하면 같은 BPM·코드 진행의 Web Audio 합성 버전을 `OfflineAudioContext`(22,050Hz 모노, 2마디 청크 + 안전 리미터)로 미리 렌더링해 대신 재생합니다 |
 | ⛶ 전체화면 · 🔍 넓게 보기 | 대기 바·무대 HUD(일시정지 옆)·일시정지 메뉴·결과 화면에서 **전체화면**을 켜고 끌 수 있고, **화면 맞춤**(`🔍 넓게 보기` = contain, 기본값 ↔ `🖼 꽉 채우기` = cover)으로 카메라 화각을 바로 바꿈. 스켈레톤·구역선·구역 라벨은 레터박스까지 포함해 표시 영역에 정확히 맞춰 그려짐 |
 | 📷 카메라 더 넓게 (광각·카메라 선택) | ① `getUserMedia`가 16:9 크롭 대신 **4:3 풀센서(1280×960)** 를 우선 요청. ② 스트림 획득 후 `track.getCapabilities().zoom`에 `min < 1.0`(예: 0.5x/0.6x 초광각)이 있으면 **가장 넓은 광각 줌을 자동 적용**하고, 준비 바와 HUD의 **`📷 화각 조절(광각 줌)`** 버튼으로 슬라이더·최대 광각·1x 기본을 수동 조절(지원 기기에서만 표시, 미지원 기기는 조용히 숨김). ③ `enumerateDevices()`로 **전면 / 후면 / 후면 초광각 …** 사용 가능한 비디오 입력을 순환 선택(홈 카메라 버튼·일시정지 메뉴·준비 바 버튼) |
 | 📺 외부 노래(유튜브·가요) 틀고 추기 | TV·다른 기기에서 좋아하는 가요를 틀어 놓고, 게임은 **무음**으로 105 / 120 / 135 BPM 중 고른 박자에 맞춰(**기본 120초 = 2분**) 멀티 코치 연속 안무·실시간 정확도 채점·타임랩스를 진행 |
@@ -54,7 +54,7 @@ python3 -m http.server 8000
 1. **인원 선택** — 1P / 2P / 3P
 2. **카메라** — 전면(기본) / 후면 전환 (게임 중 일시정지 화면에서도 전환 가능)
 3. **타임랩스 배속** — 4배속(기본) / 8배속
-4. **노래 고르기** — 51곡(보컬 20곡 + 오리지널 신스 31곡, 모두 약 2분) 중 선택. 기본 선택은 첫 번째 보컬 곡, `외부 노래(유튜브·가요) 틀고 추기`(105/120/135 BPM, 2분), 또는 `내 노래로 춤추기`로 폰의 MP3 선택
+4. **노래 고르기 (31곡)** — 보컬 31곡 · 2분 완곡(모두 약 2분) 중 선택. 기본 선택은 첫 번째 보컬 곡, `외부 노래(유튜브·가요) 틀고 추기`(105/120/135 BPM, 2분), 또는 `내 노래로 춤추기`로 폰의 MP3 선택
 5. **▶ 시작!** → 카메라 권한 허용 → 무대 위 **준비 대기 화면**에서 각 구역(1P 하늘 / 2P 핑크 / 3P 노랑)에 서서 인식 배지가 ✅ 로 바뀌길 기다림 → **`[댄스 시작!]`** 클릭 → 3·2·1 카운트다운 → 음악에 맞춰 춤추기!
    - 준비 대기 바에서 **`⛶ 전체화면`**과 **`🔍 넓게 보기 / 🖼 꽉 채우기`**를 바로 바꿀 수 있고, 대기 중 곡의 사전 렌더링 상태(`🎵 음악 준비 완료!`)도 표시됩니다.
    - 인원이 덜 잡혀도 `인원이 덜 잡혀도 바로 시작`으로 바로 출발할 수 있고, 카메라를 못 쓰면 `데모로 보기`로 전체 흐름을 체험합니다.
@@ -93,10 +93,10 @@ dance-party/
 ├─ styles.css          # 파스텔/네온 팝 파티 UI, 가로·세로 반응형
 ├─ js/
 │  ├─ poses.js         # 연속 안무 12종(관절 IK·위상 보간) · 실시간 정확도 평가 · 가상 아이돌 댄서 SVG 리그(1P/2P/3P 팔레트, 60fps 애니메이터·팔로우 스루) · 레거시 정적 포즈
-│  ├─ tracks.js        # 보컬 20곡(MP3, audioUrl/hasVocals) + 오리지널 신스 31곡(약 2분, K-POP 4곡 포함) 메타데이터, Web Audio 합성기 + OfflineAudioContext(22,050Hz 모노) 사전 렌더러, 곡 구간별 연속 안무 타임라인(칼군무/포인트/릴레이)
+│  ├─ tracks.js        # 보컬 31곡(MP3, audioUrl/hasVocals, vocal-01 ~ vocal-31) 메타데이터, 네트워크 오류용 Web Audio 합성 폴백(renderTrackToBuffer, OfflineAudioContext 22,050Hz 모노), 곡 구간별 연속 안무 타임라인(칼군무/포인트/릴레이)
 │  ├─ timelapse.js     # 타임랩스 프레임 수집 + WebM(MediaRecorder) 인코딩
 │  └─ app.js           # 카메라·PoseLandmarker·준비 대기 게이트·구역 매칭·실시간 정확도 채점·멀티 코치·외부 노래 모드·점수·렌더링·결과
-├─ assets/songs/       # 한국어 가사·보컬 댄스곡 20곡 (vocal-kpop-star · vocal-happy-jump · vocal-neon-disco · vocal-summer-party · vocal-electro-fun + vocal-06 ~ vocal-20 .mp3)
+├─ assets/songs/       # 한국어 가사·보컬 댄스곡 31곡 (vocal-kpop-star · vocal-happy-jump · vocal-neon-disco · vocal-summer-party · vocal-electro-fun + vocal-06 ~ vocal-31 .mp3)
 ├─ .nojekyll           # GitHub Pages에서 Jekyll 처리 건너뛰기
 └─ README.md
 ```
@@ -121,7 +121,7 @@ dance-party/
 - 콘솔에서 `window.DanceParty` 로 상태 확인·디버그 가능:
   - `DanceParty.tracks` (곡 목록), `DanceParty.game` (현재 게임 상태), `DanceParty.debug.finish()` (게임 끝내기), `DanceParty.debug.computeVideoRect()`, `DanceParty.debug.toggleFitMode()`, `DanceParty.debug.prepareTrackAudio(track)` 등
   - `DP.tracks.renderTrackToBuffer(track, sampleRate)` 로 곡별 오프라인 사전 렌더링 버퍼를 직접 검증 가능
-- 곡 추가: `js/tracks.js` 의 `RAW_TRACKS` 에 항목 추가(제목·이모지·스타일·BPM·난이도·key·prog·seed·target)하면 멜로디·드럼·안무가 자동 생성됩니다.
+- 곡 추가: `js/tracks.js` 의 `VOCAL_TRACKS_RAW` 에 항목 추가(제목·이모지·스타일·BPM·난이도·key·prog·seed·target·audioUrl·durationSec)하고 MP3를 `assets/songs/` 에 넣으면 목록·안무가 자동 반영됩니다.
 - 새 안무 추가: `js/poses.js` 의 `ROUTINE_DEFS` 에 `{ id, name, emoji, hint, beats, level, fn(p) }` 를 추가하면 연속 안무·정확도 평가·데모 스켈레톤에 자동 반영됩니다. `fn(p)` 는 주기 위상 `p`(0~1)에 대한 리그(`handL/handR/footL/footR/crouch/sway/lean/…`)를 돌려줍니다.
 - 멀티 코치: `DP.tracks.buildChoreoTimeline(track, playerCount)` 가 곡 구간(인트로→1절→프리코러스→후렴→브릿지→2절→2절 후렴→엔딩)마다 4박/8박 루틴 블록을 만들고 `routines[]`(플레이어별 안무 id) · `mode`(`sync` 칼군무 / `point` 포인트 / `relay` 릴레이) · `phaseOffsets[]` 를 돌려줍니다.
 - 정확도: `DP.poses.evaluateRoutine(routineId, phase, landmarks, aspect, { tolScale })` → `{ accuracy, pct, match, bodyVisible, warn }`. 얼굴만 화면에 있으면 `bodyVisible: false`, `pct: 0`, `warn: '팔이 안 보여요!'`를 돌려줍니다. 데모용 가상 관절은 `DP.poses.routineLandmarks(...)` 로 생성합니다.

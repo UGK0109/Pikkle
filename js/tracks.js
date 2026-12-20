@@ -1,4 +1,4 @@
-/* Dance Party - original Web Audio dance tracks (31 synth songs incl. 4 K-POP style) + 20 Korean vocal dance songs (MP3) + multi-coach choreography mapping */
+/* Dance Party - 31 original Korean vocal dance songs (MP3) + Web Audio synth fallback renderer + multi-coach choreography mapping */
 (function () {
   'use strict';
   const DP = (window.DP = window.DP || {});
@@ -47,45 +47,17 @@
     { title: '펑키 타운', emoji: '🎷', style: 'funk', bpm: 114, difficulty: 2, key: 61, prog: [1, 6, 4, 5], seed: 918, target: 54, tag: '펑크 디스코', audioUrl: 'assets/songs/vocal-18-funky-town.mp3', hasVocals: true, durationSec: 120 },
     { title: '썸 쿨 하우스', emoji: '💫', style: 'disco', bpm: 122, difficulty: 2, key: 60, prog: [1, 4, 5, 4], seed: 919, target: 52, tag: '하우스 댄스', audioUrl: 'assets/songs/vocal-19-some-cool-house.mp3', hasVocals: true, durationSec: 120 },
     { title: '파이팅! 챔피언', emoji: '🏆', style: 'kpop', bpm: 134, difficulty: 3, key: 68, prog: [1, 4, 5, 4], seed: 920, target: 48, tag: '치어리딩 응원가', audioUrl: 'assets/songs/vocal-20-fighting-champion.mp3', hasVocals: true, durationSec: 120 },
-  ];
-
-  // ------------------------------------------------------------ track list
-  // style: bubble | disco | tropical | chiptune | synthpop | funk | kpop
-  // prog: chord scale-degrees (1..7), 4-bar loop
-  const RAW_TRACKS = [
-    { title: '해피 바나나', emoji: '🍌', style: 'bubble', bpm: 104, difficulty: 1, key: 60, prog: [1, 5, 6, 4], seed: 101, target: 50, tag: '버블팝' },
-    { title: '햇살 팝콘', emoji: '🍿', style: 'bubble', bpm: 112, difficulty: 1, key: 62, prog: [1, 4, 5, 4], seed: 102, target: 48, tag: '버블팝' },
-    { title: '딸기 솜사탕', emoji: '🍓', style: 'bubble', bpm: 118, difficulty: 1, key: 65, prog: [1, 6, 4, 5], seed: 103, target: 50, tag: '버블팝' },
-    { title: '슈가 러시', emoji: '🍬', style: 'chiptune', bpm: 126, difficulty: 1, key: 63, prog: [1, 5, 6, 4], seed: 104, target: 46, tag: '칩튠' },
-    { title: '무지개 질주', emoji: '🌈', style: 'synthpop', bpm: 122, difficulty: 1, key: 66, prog: [6, 4, 1, 5], seed: 105, target: 52, tag: '신스팝' },
-    { title: '피치 소다', emoji: '🍑', style: 'tropical', bpm: 108, difficulty: 1, key: 61, prog: [1, 5, 6, 4], seed: 106, target: 54, tag: '트로피컬' },
-    { title: '토끼 점프', emoji: '🐰', style: 'bubble', bpm: 132, difficulty: 1, key: 64, prog: [1, 4, 1, 5], seed: 107, target: 46, tag: '버블팝' },
-    { title: '레몬 파티', emoji: '🍋', style: 'funk', bpm: 116, difficulty: 1, key: 66, prog: [1, 5, 6, 4], seed: 108, target: 50, tag: '펑키' },
-    { title: '아이돌 컴백', emoji: '💗', style: 'kpop', bpm: 122, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 109, target: 50, tag: 'K-POP' },
-
-    { title: '별빛 디스코', emoji: '🌟', style: 'disco', bpm: 114, difficulty: 2, key: 62, prog: [1, 6, 4, 5], seed: 201, target: 52, tag: '디스코' },
-    { title: '멜론 급행', emoji: '🍈', style: 'synthpop', bpm: 128, difficulty: 2, key: 60, prog: [6, 4, 1, 5], seed: 202, target: 54, tag: '신스팝' },
-    { title: '젤리 비트', emoji: '🍮', style: 'chiptune', bpm: 134, difficulty: 2, key: 65, prog: [1, 5, 6, 4], seed: 203, target: 48, tag: '칩튠' },
-    { title: '코코넛 룸바', emoji: '🥥', style: 'tropical', bpm: 110, difficulty: 2, key: 63, prog: [1, 3, 4, 5], seed: 204, target: 58, tag: '트로피컬' },
-    { title: '네온 캔디', emoji: '🍭', style: 'synthpop', bpm: 124, difficulty: 2, key: 66, prog: [6, 4, 1, 5], seed: 205, target: 52, tag: '신스팝' },
-    { title: '핑크 레모네이드', emoji: '🍹', style: 'disco', bpm: 120, difficulty: 2, key: 64, prog: [1, 5, 6, 4], seed: 206, target: 54, tag: '디스코' },
-    { title: '우주 유영', emoji: '🪐', style: 'tropical', bpm: 106, difficulty: 2, key: 62, prog: [1, 6, 4, 5], seed: 207, target: 60, tag: '트로피컬' },
-    { title: '쿵쿵쿵 비트', emoji: '🥁', style: 'funk', bpm: 118, difficulty: 2, key: 60, prog: [1, 4, 5, 4], seed: 208, target: 52, tag: '펑키' },
-    { title: '반짝반짝 댄스', emoji: '✨', style: 'disco', bpm: 126, difficulty: 2, key: 65, prog: [1, 6, 4, 5], seed: 209, target: 50, tag: '디스코' },
-    { title: '파인애플 크루', emoji: '🍍', style: 'bubble', bpm: 130, difficulty: 2, key: 66, prog: [1, 5, 6, 4], seed: 210, target: 46, tag: '버블팝' },
-    { title: '스포트라이트', emoji: '🔦', style: 'kpop', bpm: 118, difficulty: 2, key: 65, prog: [6, 4, 1, 5], seed: 211, target: 54, tag: 'K-POP' },
-    { title: '크라운 걸', emoji: '👑', style: 'kpop', bpm: 126, difficulty: 2, key: 67, prog: [1, 4, 5, 4], seed: 212, target: 50, tag: 'K-POP' },
-
-    { title: '슈퍼스타 댄스', emoji: '🌟', style: 'synthpop', bpm: 138, difficulty: 3, key: 63, prog: [6, 4, 1, 5], seed: 301, target: 50, tag: '신스팝' },
-    { title: '불꽃놀이', emoji: '🎆', style: 'chiptune', bpm: 142, difficulty: 3, key: 66, prog: [1, 5, 6, 4], seed: 302, target: 46, tag: '칩튠' },
-    { title: '하이퍼 점프', emoji: '⚡', style: 'synthpop', bpm: 136, difficulty: 3, key: 60, prog: [1, 5, 6, 4], seed: 303, target: 48, tag: '신스팝' },
-    { title: '아이스크림 러시', emoji: '🍦', style: 'bubble', bpm: 134, difficulty: 3, key: 65, prog: [1, 6, 4, 5], seed: 304, target: 46, tag: '버블팝' },
-    { title: '디스코 스타', emoji: '🪩', style: 'disco', bpm: 128, difficulty: 3, key: 62, prog: [1, 5, 6, 4], seed: 305, target: 54, tag: '디스코' },
-    { title: '사이버 팝', emoji: '🤖', style: 'chiptune', bpm: 140, difficulty: 3, key: 64, prog: [6, 4, 1, 5], seed: 306, target: 48, tag: '칩튠' },
-    { title: '드래곤 에너지', emoji: '🐉', style: 'synthpop', bpm: 132, difficulty: 3, key: 66, prog: [1, 3, 4, 5], seed: 307, target: 52, tag: '신스팝' },
-    { title: '카니발 나이트', emoji: '🎉', style: 'funk', bpm: 124, difficulty: 3, key: 61, prog: [1, 5, 6, 4], seed: 308, target: 56, tag: '펑키' },
-    { title: '번개 질주', emoji: '🌩️', style: 'chiptune', bpm: 138, difficulty: 3, key: 63, prog: [1, 4, 5, 4], seed: 309, target: 48, tag: '칩튠' },
-    { title: '슈팅 스타 컴백', emoji: '🌠', style: 'kpop', bpm: 132, difficulty: 3, key: 63, prog: [6, 4, 1, 5], seed: 310, target: 52, tag: 'K-POP' },
+    { title: '솜사탕 댄스', emoji: '🍭', style: 'bubble', bpm: 122, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 921, target: 50, tag: '키즈 팝', audioUrl: 'assets/songs/vocal-21-cotton-candy-dance.mp3', hasVocals: true, durationSec: 120 },
+    { title: '루비 스텝', emoji: '💎', style: 'kpop', bpm: 128, difficulty: 2, key: 66, prog: [1, 6, 4, 5], seed: 922, target: 50, tag: 'K-POP 걸그룹', audioUrl: 'assets/songs/vocal-22-ruby-step.mp3', hasVocals: true, durationSec: 120 },
+    { title: '오션 드라이브', emoji: '🌊', style: 'tropical', bpm: 112, difficulty: 1, key: 62, prog: [1, 5, 6, 4], seed: 923, target: 54, tag: '트로피컬 하우스', audioUrl: 'assets/songs/vocal-23-ocean-drive.mp3', hasVocals: true, durationSec: 120 },
+    { title: '디스코 버블', emoji: '🫧', style: 'disco', bpm: 120, difficulty: 2, key: 65, prog: [1, 4, 5, 4], seed: 924, target: 52, tag: '디스코', audioUrl: 'assets/songs/vocal-24-disco-bubble.mp3', hasVocals: true, durationSec: 118 },
+    { title: '문라이트 파티', emoji: '🌙', style: 'disco', bpm: 124, difficulty: 2, key: 63, prog: [1, 6, 4, 5], seed: 925, target: 50, tag: '하우스 댄스', audioUrl: 'assets/songs/vocal-25-moonlight-party.mp3', hasVocals: true, durationSec: 120 },
+    { title: '체리 팝', emoji: '🍒', style: 'bubble', bpm: 126, difficulty: 1, key: 67, prog: [1, 4, 5, 4], seed: 926, target: 48, tag: '팝 댄스', audioUrl: 'assets/songs/vocal-26-cherry-pop.mp3', hasVocals: true, durationSec: 118 },
+    { title: '스쿨 벨 러시', emoji: '🔔', style: 'kpop', bpm: 124, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 927, target: 50, tag: '하이틴 댄스', audioUrl: 'assets/songs/vocal-27-school-bell-rush.mp3', hasVocals: true, durationSec: 119 },
+    { title: '일렉트로 하트', emoji: '💓', style: 'synthpop', bpm: 128, difficulty: 2, key: 66, prog: [6, 4, 1, 5], seed: 928, target: 50, tag: '일렉트로', audioUrl: 'assets/songs/vocal-28-electro-heart.mp3', hasVocals: true, durationSec: 117 },
+    { title: '타이거 점프', emoji: '🐯', style: 'bubble', bpm: 134, difficulty: 1, key: 65, prog: [1, 4, 5, 4], seed: 929, target: 48, tag: '치어리딩 팝', audioUrl: 'assets/songs/vocal-29-tiger-jump.mp3', hasVocals: true, durationSec: 120 },
+    { title: '선셋 글리터', emoji: '🌅', style: 'disco', bpm: 116, difficulty: 2, key: 61, prog: [1, 6, 4, 5], seed: 930, target: 54, tag: '시티팝 댄스', audioUrl: 'assets/songs/vocal-30-sunset-glitter.mp3', hasVocals: true, durationSec: 120 },
+    { title: '그랜드 피날레', emoji: '🎊', style: 'kpop', bpm: 132, difficulty: 3, key: 68, prog: [1, 4, 5, 4], seed: 931, target: 48, tag: 'K-POP 피날레', audioUrl: 'assets/songs/vocal-31-grand-finale.mp3', hasVocals: true, durationSec: 120 },
   ];
 
   const STYLE_COLORS = {
@@ -98,9 +70,11 @@
     kpop: ['#ff6fb5', '#8a7bff'],
   };
 
-  // Every built-in synth track is a full ~2 minute song: at least 115 seconds and kept
-  // within 115~135 seconds by choosing a whole number of bars. The offline pre-render
-  // buffer is sized from this exact `duration`, so the two always match.
+  // All 31 songs are Korean vocal dance tracks (MP3). Each one is a full ~2 minute
+  // song; `duration` is the exact length reported when the song was generated, and
+  // `bars` is derived from it so the choreography timeline fills the whole track.
+  // The Web Audio synth engine below stays inside this file only as a fallback
+  // (`renderTrackToBuffer`) for when the MP3 cannot be fetched/decoded.
   const MIN_TRACK_SEC = 115;
   const MAX_TRACK_SEC = 135;
   const VOCAL_TRACKS = VOCAL_TRACKS_RAW.map((t, i) => {
@@ -115,24 +89,8 @@
       colorB: cols[1],
     });
   });
-  const SYNTH_TRACKS = RAW_TRACKS.map((t, i) => {
-    const wanted = Math.min(MAX_TRACK_SEC, Math.max(MIN_TRACK_SEC, 120 + (t.seed % 9)));
-    let bars = Math.max(8, Math.round((wanted * t.bpm) / 240));
-    let duration = (bars * 240) / t.bpm;
-    while (duration < MIN_TRACK_SEC) { bars++; duration = (bars * 240) / t.bpm; }
-    while (duration > MAX_TRACK_SEC && bars > 1) { bars--; duration = (bars * 240) / t.bpm; }
-    const cols = STYLE_COLORS[t.style];
-    return Object.assign({}, t, {
-      id: 'track-' + String(i + 1).padStart(2, '0'),
-      bars,
-      duration,
-      colorA: cols[0],
-      colorB: cols[1],
-    });
-  });
-  // Korean vocal songs come first so the home screen opens on them; the 31
-  // original synth songs stay available below them.
-  const TRACKS = VOCAL_TRACKS.concat(SYNTH_TRACKS);
+  // Every song in the list is a vocal track (vocal-01 ~ vocal-31). No synth tracks.
+  const TRACKS = VOCAL_TRACKS.slice();
 
   // ------------------------------------------------------------- styles
   const STYLES = {

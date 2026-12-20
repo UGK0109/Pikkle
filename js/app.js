@@ -552,7 +552,7 @@
           buffer = await loadVocalAudioBuffer(track);
           stats = validateAudioBuffer(buffer, track);
         } catch (ve) {
-          console.warn('[dance-party] 보컬 음원 로드 실패 → 신스로 대체합니다', ve);
+          console.warn('[dance-party] 보컬 음원 로드 실패 → 합성 폴백으로 대체합니다', ve);
           buffer = null;
         }
       }
