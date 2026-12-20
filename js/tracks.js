@@ -1,4 +1,4 @@
-/* Dance Party - original Web Audio dance tracks (27 songs) + choreography mapping */
+/* Dance Party - original Web Audio dance tracks (31 songs, incl. 4 K-POP style) + multi-coach choreography mapping */
 (function () {
   'use strict';
   const DP = (window.DP = window.DP || {});
@@ -22,7 +22,7 @@
   }
 
   // ------------------------------------------------------------ track list
-  // style: bubble | disco | tropical | chiptune | synthpop | funk
+  // style: bubble | disco | tropical | chiptune | synthpop | funk | kpop
   // prog: chord scale-degrees (1..7), 4-bar loop
   const RAW_TRACKS = [
     { title: '해피 바나나', emoji: '🍌', style: 'bubble', bpm: 104, difficulty: 1, key: 60, prog: [1, 5, 6, 4], seed: 101, target: 50, tag: '버블팝' },
@@ -33,6 +33,7 @@
     { title: '피치 소다', emoji: '🍑', style: 'tropical', bpm: 108, difficulty: 1, key: 61, prog: [1, 5, 6, 4], seed: 106, target: 54, tag: '트로피컬' },
     { title: '토끼 점프', emoji: '🐰', style: 'bubble', bpm: 132, difficulty: 1, key: 64, prog: [1, 4, 1, 5], seed: 107, target: 46, tag: '버블팝' },
     { title: '레몬 파티', emoji: '🍋', style: 'funk', bpm: 116, difficulty: 1, key: 66, prog: [1, 5, 6, 4], seed: 108, target: 50, tag: '펑키' },
+    { title: '아이돌 컴백', emoji: '💗', style: 'kpop', bpm: 122, difficulty: 1, key: 64, prog: [1, 5, 6, 4], seed: 109, target: 50, tag: 'K-POP' },
 
     { title: '별빛 디스코', emoji: '🌟', style: 'disco', bpm: 114, difficulty: 2, key: 62, prog: [1, 6, 4, 5], seed: 201, target: 52, tag: '디스코' },
     { title: '멜론 급행', emoji: '🍈', style: 'synthpop', bpm: 128, difficulty: 2, key: 60, prog: [6, 4, 1, 5], seed: 202, target: 54, tag: '신스팝' },
@@ -44,6 +45,8 @@
     { title: '쿵쿵쿵 비트', emoji: '🥁', style: 'funk', bpm: 118, difficulty: 2, key: 60, prog: [1, 4, 5, 4], seed: 208, target: 52, tag: '펑키' },
     { title: '반짝반짝 댄스', emoji: '✨', style: 'disco', bpm: 126, difficulty: 2, key: 65, prog: [1, 6, 4, 5], seed: 209, target: 50, tag: '디스코' },
     { title: '파인애플 크루', emoji: '🍍', style: 'bubble', bpm: 130, difficulty: 2, key: 66, prog: [1, 5, 6, 4], seed: 210, target: 46, tag: '버블팝' },
+    { title: '스포트라이트', emoji: '🔦', style: 'kpop', bpm: 118, difficulty: 2, key: 65, prog: [6, 4, 1, 5], seed: 211, target: 54, tag: 'K-POP' },
+    { title: '크라운 걸', emoji: '👑', style: 'kpop', bpm: 126, difficulty: 2, key: 67, prog: [1, 4, 5, 4], seed: 212, target: 50, tag: 'K-POP' },
 
     { title: '슈퍼스타 댄스', emoji: '🌟', style: 'synthpop', bpm: 138, difficulty: 3, key: 63, prog: [6, 4, 1, 5], seed: 301, target: 50, tag: '신스팝' },
     { title: '불꽃놀이', emoji: '🎆', style: 'chiptune', bpm: 142, difficulty: 3, key: 66, prog: [1, 5, 6, 4], seed: 302, target: 46, tag: '칩튠' },
@@ -54,6 +57,7 @@
     { title: '드래곤 에너지', emoji: '🐉', style: 'synthpop', bpm: 132, difficulty: 3, key: 66, prog: [1, 3, 4, 5], seed: 307, target: 52, tag: '신스팝' },
     { title: '카니발 나이트', emoji: '🎉', style: 'funk', bpm: 124, difficulty: 3, key: 61, prog: [1, 5, 6, 4], seed: 308, target: 56, tag: '펑키' },
     { title: '번개 질주', emoji: '🌩️', style: 'chiptune', bpm: 138, difficulty: 3, key: 63, prog: [1, 4, 5, 4], seed: 309, target: 48, tag: '칩튠' },
+    { title: '슈팅 스타 컴백', emoji: '🌠', style: 'kpop', bpm: 132, difficulty: 3, key: 63, prog: [6, 4, 1, 5], seed: 310, target: 52, tag: 'K-POP' },
   ];
 
   const STYLE_COLORS = {
@@ -63,6 +67,7 @@
     chiptune: ['#5ec8ff', '#ff7ad9'],
     synthpop: ['#7b6bff', '#ff6fb5'],
     funk: ['#ff9f43', '#ffe45e'],
+    kpop: ['#ff6fb5', '#8a7bff'],
   };
 
   const TRACKS = RAW_TRACKS.map((t, i) => {
@@ -121,6 +126,14 @@
       chord: { type: 'sawtooth', mode: 'sync', cutoff: 1700, vel: 0.55 },
       lead: { type: 'square', cutoff: 2400, vel: 0.9, send: 0.18 },
       arp: { mode: '8', type: 'triangle', cutoff: 2600, vel: 0.46 },
+    },
+    // K-POP idol dance: punchy four-on-the-floor, syncopated saw chords, bright square hook & 16th arps
+    kpop: {
+      kick: [0, 4, 8, 12], kickChorus: [6, 14], clap: [4, 12], hat: [0, 2, 4, 6, 8, 10, 12, 14], ohat: [2, 6, 10, 14], ohatVel: 0.34, hat16: 0.48,
+      bass: { type: 'sawtooth', pat: [0, 2, 4, 6, 8, 10, 12, 14], ints: [0, 0, 7, 12, 0, 7, 12, 7], cutoff: 950, len: 1.05, vel: 0.88 },
+      chord: { type: 'sawtooth', mode: 'sync', cutoff: 1850, vel: 0.58 },
+      lead: { type: 'square', cutoff: 2650, vel: 0.95, send: 0.22 },
+      arp: { mode: '16', type: 'triangle', cutoff: 3000, vel: 0.44 },
     },
   };
 
@@ -576,7 +589,11 @@
   }
 
   // ------------------------------------------------------- choreography map
-  function buildChoreoTimeline(track) {
+  // Multi-coach choreography: every block has per-player poses (`poses[i]`).
+  //  - sync  block (칼군무): every player does the same move.
+  //  - point block (포인트): each player gets a different move (1P / 2P / 3P).
+  function buildChoreoTimeline(track, playerCount) {
+    const N = Math.max(1, Math.min(3, playerCount || 1));
     const rng = mulberry32(((track.seed || 1) ^ 0x9e3779b9) >>> 0);
     const beat = 60 / track.bpm;
     const diff = track.difficulty || 2;
@@ -602,9 +619,51 @@
       }
       recent.push(id);
       if (recent.length > keep) recent.shift();
-      blocks.push({ poseId: id, start: i * realDur, end: (i + 1) * realDur, index: i });
+      const isPoint = N > 1 && i > 0 && i < n - 1 && i % 4 === 2;
+      blocks.push({
+        poseId: id,
+        poses: new Array(N).fill(id),
+        mode: isPoint ? 'point' : 'sync',
+        start: i * realDur,
+        end: (i + 1) * realDur,
+        index: i,
+      });
     }
-    return { blocks, blockDur: realDur, beats, bpm: track.bpm, total: dur };
+
+    if (N > 1) {
+      // Assign distinct moves to each player on point blocks (no repeats for the same player).
+      const prevByPlayer = new Array(N).fill(null);
+      for (let i = 0; i < blocks.length; i++) {
+        const blk = blocks[i];
+        if (blk.mode === 'point') {
+          const chosen = [];
+          let guard = 0;
+          while (chosen.length < N && guard < 300) {
+            guard++;
+            const cand = all[Math.floor(rng() * all.length)];
+            const pi = chosen.length;
+            if (chosen.includes(cand)) continue;
+            if (prevByPlayer[pi] === cand) continue;
+            if (i > 0 && blocks[i - 1].poses[pi] === cand) continue;
+            if (i + 1 < blocks.length && blocks[i + 1].poseId === cand) continue;
+            chosen.push(cand);
+          }
+          let k = 0;
+          while (chosen.length < N) {
+            const cand = all[(i * 5 + k * 4) % all.length];
+            k++;
+            if (!chosen.includes(cand) && prevByPlayer[chosen.length] !== cand) chosen.push(cand);
+            if (k > 40) chosen.push(all[(chosen.length + i) % all.length]);
+          }
+          blk.poses = chosen.slice(0, N);
+          blk.poseId = blk.poses[0];
+        } else {
+          blk.poses = new Array(N).fill(blk.poseId);
+        }
+        for (let p = 0; p < N; p++) prevByPlayer[p] = blk.poses[p];
+      }
+    }
+    return { blocks, blockDur: realDur, beats, bpm: track.bpm, total: dur, playerCount: N };
   }
 
   DP.tracks = {

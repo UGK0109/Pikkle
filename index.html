@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#ff7ac8" />
-  <meta name="description" content="1~3명이 함께 카메라 앞에서 춤추는 모션 인식 댄스 파티 게임. 오리지널 댄스곡 27곡, 타임랩스 영상 저장 지원!" />
+  <meta name="description" content="1~3명이 함께 카메라 앞에서 춤추는 모션 인식 댄스 파티 게임. K-POP 스타일 포함 오리지널 댄스곡 31곡, 멀티 코치, 외부 노래 모드, 타임랩스 영상 저장 지원!" />
   <title>💃 댄스 파티! - 모션 댄스 게임</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%92%83%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -37,7 +37,9 @@
           <p class="tagline">카메라 앞에서 온몸으로 추는 신나는 모션 댄스 게임 ✨</p>
           <div class="hero-chips">
             <span class="hero-chip">👥 1~3명</span>
-            <span class="hero-chip">🎵 오리지널 27곡</span>
+            <span class="hero-chip">🎵 오리지널 31곡 (K-POP 포함)</span>
+            <span class="hero-chip">🧑‍🏫 멀티 코치</span>
+            <span class="hero-chip">📺 외부 노래 모드</span>
             <span class="hero-chip">🎞️ 타임랩스 녹화</span>
           </div>
         </header>
@@ -75,6 +77,15 @@
             </div>
           </div>
           <div class="track-grid" id="track-grid">
+            <button type="button" class="track-card external-card" id="external-card">
+              <span class="tc-emoji">📺</span>
+              <span class="tc-info">
+                <span class="tc-title">외부 노래(유튜브·가요) 틀고 추기</span>
+                <span class="tc-meta" id="external-meta">TV·다른 기기에서 가요를 틀고, 게임은 무음으로 안내해요</span>
+              </span>
+              <span class="tc-tag">무음 모드</span>
+              <span class="tc-check">✓</span>
+            </button>
             <label class="track-card custom-card" id="custom-card">
               <input type="file" id="custom-file" accept="audio/*" hidden />
               <span class="tc-emoji">📱</span>
@@ -85,10 +96,21 @@
               <span class="tc-tag">내 노래</span>
               <span class="tc-check">✓</span>
             </label>
+            <div class="external-panel hidden" id="external-panel">
+              <div class="ext-row">
+                <span class="ext-label">🎚️ 노래 빠르기(BPM)</span>
+                <div class="seg small" id="external-bpm" role="group" aria-label="외부 노래 BPM 선택">
+                  <button type="button" data-bpm="105">105 · 느긋</button>
+                  <button type="button" data-bpm="120" class="active">120 · 보통</button>
+                  <button type="button" data-bpm="135">135 · 빠르게</button>
+                </div>
+              </div>
+              <p class="ext-note">🔇 게임은 <b>무음</b>으로 돌아가요. TV·다른 기기에서 유튜브/가요를 재생해 두고, 선택한 BPM 박자에 맞춰 안무 코치·점수·타임랩스가 진행돼요!</p>
+            </div>
           </div>
         </section>
 
-        <p class="privacy-note">🔒 카메라 영상은 이 기기 안에서만 처리돼요. 서버로 보내지 않아요.<br />모든 노래는 이 게임을 위해 직접 만든 오리지널 음악이에요!</p>
+        <p class="privacy-note">🔒 카메라 영상은 이 기기 안에서만 처리돼요. 서버로 보내지 않아요.<br />내장된 모든 노래는 이 게임을 위해 직접 만든 오리지널 음악이에요!</p>
       </div>
 
       <footer class="home-cta">
@@ -117,26 +139,17 @@
         </div>
 
         <div class="pose-overlay">
-          <div class="pose-card" id="pose-card">
-            <div class="pose-head">
+          <div class="coach-panel" id="coach-panel">
+            <div class="coach-strip">
               <span class="pose-index"><b id="pose-count">1</b>/<span id="pose-total">20</span></span>
-              <span class="pose-hint" id="pose-hint">…</span>
+              <span class="coach-mode" id="coach-mode">동작 안내</span>
             </div>
-            <div class="pose-main">
-              <div class="pose-stick" id="pose-stick"></div>
-              <div class="pose-title-wrap">
-                <div class="pose-emoji" id="pose-emoji">🙌</div>
-                <div class="pose-name" id="pose-name">양손 만세</div>
-              </div>
-            </div>
+            <div class="coach-cards" id="coach-cards"></div>
             <div class="pose-timer"><div class="pose-timer-fill" id="pose-timer-fill"></div></div>
           </div>
           <div class="next-card" id="next-card">
             <div class="next-label">다음 동작 ➡️</div>
-            <div class="next-body">
-              <div class="next-stick" id="next-stick"></div>
-              <span class="next-name" id="next-name">…</span>
-            </div>
+            <div class="next-body" id="next-body"></div>
           </div>
         </div>
 
@@ -166,6 +179,24 @@
               <button class="big-btn" id="btn-loading-retry" type="button">🔄 다시 시도</button>
               <button class="big-btn alt" id="btn-loading-demo" type="button">🎮 카메라 없이 데모로 보기</button>
               <button class="big-btn ghost" id="btn-loading-home" type="button">🏠 홈으로</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="overlay ready-overlay hidden" id="ready-overlay">
+          <div class="overlay-card ready-card" id="ready-card">
+            <div class="ready-head">
+              <div class="ready-kicker" id="ready-kicker">📷 카메라 준비 완료!</div>
+              <h2 id="ready-title">각 구역에 서 주세요!</h2>
+              <p class="ready-sub" id="ready-sub">모든 플레이어가 인식되면 [댄스 시작!] 버튼이 켜져요.</p>
+            </div>
+            <div class="ready-badges" id="ready-badges"></div>
+            <div class="ready-wait-note" id="ready-wait-note">카메라 화면을 확인하는 중…</div>
+            <button class="big-btn ready-start-btn" id="btn-dance-start" type="button" disabled>💃 댄스 시작!</button>
+            <div class="ready-mini-btns">
+              <button class="mini-btn" id="btn-start-anyway" type="button">▶ 인원이 덜 잡혀도 바로 시작</button>
+              <button class="mini-btn demo" id="btn-ready-demo" type="button">🎮 카메라 없이 데모로 보기</button>
+              <button class="mini-btn ghost" id="btn-ready-home" type="button">🏠 홈으로</button>
             </div>
           </div>
         </div>

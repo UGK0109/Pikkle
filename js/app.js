@@ -40,10 +40,11 @@
     filter: 0,
     screen: 'home',
     customUrl: null,
+    externalBpm: 120,
   };
 
   const game = {
-    phase: 'idle', // idle | loading | error | countdown | playing | paused | finishing | result
+    phase: 'idle', // idle | loading | error | ready | countdown | playing | paused | finishing | result
     song: null,
     timeline: null,
     blockIdx: -1,
@@ -100,12 +101,16 @@
     const ids = [
       'screen-home', 'screen-stage', 'screen-result', 'player-select', 'player-note', 'btn-camera', 'camera-label',
       'speed-select', 'diff-filter', 'track-grid', 'custom-card', 'custom-file', 'custom-meta', 'song-count',
+      'external-card', 'external-meta', 'external-panel', 'external-bpm',
       'selection-info', 'btn-start', 'stage-canvas', 'cam-video', 'tl-canvas', 'zone-labels', 'hud-emoji', 'hud-title',
-      'hud-progress-fill', 'rec-speed', 'rec-frames', 'hud-time', 'btn-pause', 'pose-card', 'pose-stick', 'pose-name',
-      'pose-emoji', 'pose-hint', 'pose-count', 'pose-total', 'next-card', 'next-stick', 'next-name', 'pose-timer-fill',
+      'hud-progress-fill', 'rec-speed', 'rec-frames', 'hud-time', 'btn-pause', 'coach-panel', 'coach-cards',
+      'coach-mode', 'pose-count', 'pose-total', 'next-card', 'next-body', 'pose-timer-fill',
       'players-bar', 'countdown', 'pause-overlay', 'btn-resume', 'btn-switch-cam', 'btn-finish', 'btn-quit',
       'loading-overlay', 'loading-spinner', 'loading-text', 'loading-sub', 'loading-bar-fill', 'loading-actions',
-      'btn-loading-retry', 'btn-loading-demo', 'btn-loading-home', 'result-title', 'result-song', 'result-praise',
+      'btn-loading-retry', 'btn-loading-demo', 'btn-loading-home',
+      'ready-overlay', 'ready-card', 'ready-kicker', 'ready-title', 'ready-sub', 'ready-badges', 'ready-wait-note',
+      'btn-dance-start', 'btn-start-anyway', 'btn-ready-demo', 'btn-ready-home',
+      'result-title', 'result-song', 'result-praise',
       'podium', 'tl-video', 'tl-placeholder', 'tl-status', 'tl-progress-wrap', 'tl-progress-fill', 'btn-download',
       'btn-retry', 'btn-home',
     ];
@@ -125,12 +130,12 @@
   // ---------------------------------------------------------------- home UI
   function renderTracks() {
     const grid = els.trackGrid;
-    Array.from(grid.querySelectorAll('.track-card:not(.custom-card)')).forEach((n) => n.remove());
+    Array.from(grid.querySelectorAll('.track-card:not(.custom-card):not(.external-card)')).forEach((n) => n.remove());
     const list = DP.tracks.TRACKS.filter((t) => state.filter === 0 || t.difficulty === state.filter);
     for (const t of list) {
       const card = document.createElement('button');
       card.type = 'button';
-      card.className = 'track-card' + (state.selectedTrack && state.selectedTrack.id === t.id ? ' selected' : '');
+      card.className = 'track-card' + (t.style === 'kpop' ? ' kpop' : '') + (state.selectedTrack && state.selectedTrack.id === t.id ? ' selected' : '');
       card.dataset.id = t.id;
       card.style.setProperty('--ca', t.colorA);
       card.style.setProperty('--cb', t.colorB);
@@ -150,16 +155,47 @@
   function updateSelectionUI() {
     const sel = state.selectedTrack;
     els.customCard.classList.toggle('selected', !!(sel && sel.isCustom));
+    els.externalCard.classList.toggle('selected', !!(sel && sel.isExternal));
+    els.externalPanel.classList.toggle('hidden', !(sel && sel.isExternal));
     els.trackGrid.querySelectorAll('.track-card[data-id]').forEach((c) => {
       c.classList.toggle('selected', !!(sel && c.dataset.id === sel.id));
     });
+    els.externalMeta.textContent = `무음 · ${state.externalBpm} BPM · TV·다른 기기에서 가요를 틀고 함께 춰요`;
     if (sel) {
-      els.selectionInfo.textContent = `${sel.emoji || '🎵'} ${sel.title} · ${sel.isCustom ? '내 노래' : sel.bpm + 'BPM · ' + '★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`;
+      els.selectionInfo.textContent = sel.isExternal
+        ? `${sel.emoji} ${sel.title} · 무음 · ${sel.bpm}BPM · ${'★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`
+        : `${sel.emoji || '🎵'} ${sel.title} · ${sel.isCustom ? '내 노래' : sel.bpm + 'BPM · ' + '★'.repeat(sel.difficulty)} · ${fmtTime(sel.duration)}`;
       els.btnStart.disabled = false;
     } else {
       els.selectionInfo.textContent = '🎵 노래를 골라 주세요!';
       els.btnStart.disabled = true;
     }
+  }
+
+  function makeExternalTrack(bpm) {
+    bpm = Number(bpm) || state.externalBpm || 120;
+    return {
+      id: 'external-' + bpm,
+      isExternal: true,
+      title: '외부 노래 모드',
+      emoji: '📺',
+      bpm,
+      difficulty: 2,
+      key: 60,
+      prog: [1, 5, 6, 4],
+      seed: 770 + bpm,
+      duration: 60,
+      tag: '외부 노래',
+      colorA: '#a78bfa',
+      colorB: '#ff9ad2',
+    };
+  }
+
+  function selectExternal(bpm) {
+    if (bpm) state.externalBpm = Number(bpm);
+    const track = makeExternalTrack(state.externalBpm);
+    els.externalBpm.querySelectorAll('button').forEach((b) => b.classList.toggle('active', Number(b.dataset.bpm) === state.externalBpm));
+    selectTrack(track);
   }
 
   function selectTrack(track) {
@@ -243,6 +279,10 @@
       if (f) onCustomFile(f);
       els.customFile.value = '';
     });
+    els.externalCard.addEventListener('click', () => selectExternal());
+    els.externalBpm.querySelectorAll('button').forEach((btn) => {
+      btn.addEventListener('click', () => selectExternal(btn.dataset.bpm));
+    });
     els.btnStart.addEventListener('click', () => {
       if (state.selectedTrack) startGame(state.selectedTrack);
     });
@@ -270,6 +310,20 @@
     });
     els.btnLoadingHome.addEventListener('click', () => { hideLoading(); goHome(); });
 
+    // ready (camera ready) overlay buttons
+    els.btnDanceStart.addEventListener('click', () => {
+      if (game.phase !== 'ready' || els.btnDanceStart.disabled) return;
+      ensureEngineInGesture();
+      resolveReady('start');
+    });
+    els.btnStartAnyway.addEventListener('click', () => {
+      if (game.phase !== 'ready') return;
+      ensureEngineInGesture();
+      resolveReady('anyway');
+    });
+    els.btnReadyDemo.addEventListener('click', () => { if (game.phase === 'ready') resolveReady('demo'); });
+    els.btnReadyHome.addEventListener('click', () => { if (game.phase === 'ready') resolveReady('home'); });
+
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.phase === 'playing') togglePause(true);
     });
@@ -287,6 +341,15 @@
 
   function startMusic(track) {
     stopMusic();
+    if (track.isExternal) {
+      // External song mode: game stays silent, only the clock runs at the chosen BPM.
+      const ctx = engine && engine.ctx;
+      if (!ctx) { synth.fallbackStart = performance.now(); synth.startCtx = 0; return; }
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      synth.totalSteps = 0; synth.nextStep = 0; synth.stepSec = 0;
+      synth.startCtx = ctx.currentTime + 0.15;
+      return;
+    }
     if (track.isCustom) {
       audioEl = new Audio(track.customUrl);
       audioEl.preload = 'auto';
@@ -357,7 +420,7 @@
 
   function playCue(grade) {
     if (!engine || !engine.ctx || engine.ctx.state !== 'running' || game.demo) return;
-    if (game.song && game.song.isCustom) return;
+    if (game.song && (game.song.isCustom || game.song.isExternal)) return;
     try {
       const ctx = engine.ctx;
       const t = ctx.currentTime + 0.01;
@@ -558,7 +621,7 @@
     const n = state.playerCount;
     const song = game.song;
     els.hudEmoji.textContent = song.emoji || '🎵';
-    els.hudTitle.textContent = song.title;
+    els.hudTitle.textContent = song.isExternal ? `${song.title} 🔇 ${song.bpm}BPM` : song.title;
     els.recSpeed.textContent = state.tlSpeed + '배속';
     els.recFrames.textContent = '0';
     els.hudTime.textContent = '0:00 / ' + fmtTime(song.duration);
@@ -591,40 +654,223 @@
     updatePoseCard(0);
   }
 
+  // ---------------------------------------------------- coach cards (1~3 coaches)
+  function dancerSVG(poseId, playerIdx) {
+    return DP.poses.characterSVG(poseId, { player: playerIdx });
+  }
+
+  function singleCardHTML(pose, idx) {
+    return (
+      `<div class="pose-head">` +
+        `<span class="pose-index">동작 <b>${idx + 1}</b>/${game.timeline.blocks.length}</span>` +
+        `<span class="pose-hint">${escapeHtml(pose.hint)}</span>` +
+      `</div>` +
+      `<div class="pose-main">` +
+        `<div class="pose-stick">${dancerSVG(pose.id, 0)}</div>` +
+        `<div class="pose-title-wrap">` +
+          `<div class="pose-emoji">${pose.emoji}</div>` +
+          `<div class="pose-name">${escapeHtml(pose.name)}</div>` +
+          `<div class="coach-move-tag">🤝 칼군무</div>` +
+        `</div>` +
+      `</div>`
+    );
+  }
+
+  function multiCardHTML(pose, blk, pIdx) {
+    return (
+      `<div class="coach-top">` +
+        `<span class="coach-badge">${PLAYER_COLORS[pIdx].name}</span>` +
+        `<span class="coach-tag">${blk.mode === 'point' ? '🔥 포인트!' : '🤝 칼군무'}</span>` +
+      `</div>` +
+      `<div class="coach-figure">${dancerSVG(pose.id, pIdx)}</div>` +
+      `<div class="coach-pose">` +
+        `<span class="coach-emoji">${pose.emoji}</span>` +
+        `<span class="coach-name">${escapeHtml(pose.name)}</span>` +
+      `</div>`
+    );
+  }
+
+  function renderNextCard(nb, multi) {
+    const n = state.playerCount;
+    const poses = nb.poses || [nb.poseId];
+    if (!multi) {
+      const np = DP.poses.POSE_BY_ID[nb.poseId];
+      els.nextBody.innerHTML = `<div class="next-stick">${dancerSVG(np.id, 0)}</div><span class="next-name">${escapeHtml(np.name)}</span>`;
+      return;
+    }
+    let html = '';
+    for (let i = 0; i < n; i++) {
+      const np = DP.poses.POSE_BY_ID[poses[i] || nb.poseId];
+      html += `<div class="next-coach" data-p="${i}" style="--pc:${PLAYER_COLORS[i].hex}">` +
+        `<span class="nc-badge">${PLAYER_COLORS[i].name}</span>` +
+        `<span class="nc-emoji">${np.emoji}</span>` +
+        `<span class="nc-name">${escapeHtml(np.name)}</span></div>`;
+    }
+    els.nextBody.innerHTML = `<div class="next-coaches">${html}</div>`;
+  }
+
   function updatePoseCard(idx) {
     const blocks = game.timeline.blocks;
     const blk = blocks[idx];
     if (!blk) return;
-    const pose = DP.poses.POSE_BY_ID[blk.poseId];
-    els.poseCard.style.setProperty('--pose-color', pose.color);
-    els.poseCard.className = 'pose-card pose-' + pose.id;
-    els.poseStick.innerHTML = DP.poses.stickSVG(pose.id);
-    els.poseName.textContent = pose.name;
-    els.poseEmoji.textContent = pose.emoji;
-    els.poseHint.textContent = pose.hint;
+    const n = state.playerCount;
+    const multi = n > 1;
+    const poses = blk.poses || [blk.poseId];
+    const wrap = els.coachCards;
+    wrap.innerHTML = '';
+    wrap.classList.toggle('multi', multi);
+    wrap.classList.toggle('single', !multi);
+    wrap.style.setProperty('--n', n);
+    els.coachPanel.classList.toggle('multi', multi);
     els.poseCount.textContent = idx + 1;
+    els.poseTotal.textContent = blocks.length;
+    els.coachMode.dataset.mode = blk.mode || 'sync';
+    els.coachMode.textContent = multi
+      ? (blk.mode === 'point' ? '🔥 포인트 구간 — 각자 다른 동작!' : '🤝 칼군무 구간 — 다 같이 같은 동작!')
+      : '동작 안내';
+    if (!multi) {
+      const pose = DP.poses.POSE_BY_ID[poses[0]];
+      const card = document.createElement('div');
+      card.className = 'pose-card coach-card single pose-' + pose.id;
+      card.dataset.p = '0';
+      card.style.setProperty('--pose-color', pose.color);
+      card.style.setProperty('--pc', PLAYER_COLORS[0].hex);
+      card.innerHTML = singleCardHTML(pose, idx);
+      wrap.appendChild(card);
+      void card.offsetWidth;
+      card.classList.add('flip-in');
+    } else {
+      for (let i = 0; i < n; i++) {
+        const pose = DP.poses.POSE_BY_ID[poses[i] || blk.poseId];
+        const card = document.createElement('div');
+        card.className = 'coach-card multi pose-' + pose.id + (blk.mode === 'point' ? ' point' : '');
+        card.dataset.p = i;
+        card.style.setProperty('--pose-color', pose.color);
+        card.style.setProperty('--pc', PLAYER_COLORS[i].hex);
+        card.innerHTML = multiCardHTML(pose, blk, i);
+        wrap.appendChild(card);
+        void card.offsetWidth;
+        card.classList.add('flip-in');
+      }
+    }
     els.poseTimerFill.style.width = '100%';
-    void els.poseCard.offsetWidth;
-    els.poseCard.classList.add('flip-in');
     const nb = blocks[idx + 1];
     if (nb) {
-      const np = DP.poses.POSE_BY_ID[nb.poseId];
       els.nextCard.classList.remove('hidden');
-      els.nextStick.innerHTML = DP.poses.stickSVG(np.poseId);
-      els.nextName.textContent = np.name;
+      renderNextCard(nb, multi);
     } else {
       els.nextCard.classList.add('hidden');
     }
   }
 
+  // ------------------------------------------------------- ready overlay
+  let readyResolver = null;
+  const ready = { allReady: false, lastNote: null };
+
+  function waitForReadyChoice() {
+    return new Promise((resolve) => { readyResolver = resolve; });
+  }
+  function resolveReady(choice) {
+    if (game.phase !== 'ready') return;
+    const r = readyResolver;
+    readyResolver = null;
+    if (r) r(choice);
+  }
+  function hideReadyOverlay() {
+    els.readyOverlay.classList.add('hidden');
+  }
+
+  function showReadyOverlay() {
+    const n = state.playerCount;
+    const song = game.song;
+    ready.allReady = false;
+    ready.lastNote = null;
+    els.readyOverlay.classList.remove('hidden');
+    els.readyCard.classList.toggle('demo', !!game.demo);
+    els.readyKicker.textContent = game.demo
+      ? '🎮 데모 모드 준비 완료!'
+      : (song && song.isExternal ? '📺 외부 노래 모드 준비 완료!' : '📷 카메라 준비 완료!');
+    els.readyTitle.textContent = game.demo
+      ? '카메라 없이 데모로 체험해요!'
+      : (n === 1 ? '1P 구역에 서 주세요!' : `${n}명 모두 각자 구역에 서 주세요!`);
+    els.readySub.textContent = game.demo
+      ? '댄스 코치·점수·타임랩스 전체 흐름을 카메라 없이 체험할 수 있어요.'
+      : (song && song.isExternal
+        ? `TV·다른 기기에서 노래를 재생할 준비가 되면 [댄스 시작!]을 눌러 주세요. (무음 · ${song.bpm} BPM)`
+        : '각 구역에 사람이 인식되면 ✅ 로 바뀌고, 모두 인식되면 [댄스 시작!] 버튼이 켜져요.');
+    els.readyBadges.innerHTML = '';
+    for (let i = 0; i < n; i++) {
+      const d = document.createElement('div');
+      d.className = 'ready-badge';
+      d.dataset.p = i;
+      d.style.setProperty('--pc', PLAYER_COLORS[i].hex);
+      d.innerHTML =
+        `<span class="rb-pill">${PLAYER_COLORS[i].name}</span>` +
+        `<span class="rb-state">확인 중…</span>` +
+        `<span class="rb-icon">⏳</span>`;
+      els.readyBadges.appendChild(d);
+    }
+    els.btnDanceStart.disabled = true;
+    els.btnDanceStart.classList.remove('armed');
+    els.btnReadyDemo.classList.toggle('hidden', !!game.demo);
+    els.btnStartAnyway.classList.toggle('hidden', !!game.demo);
+    els.readyWaitNote.textContent = game.demo ? '준비 중…' : '카메라 화면을 확인하는 중…';
+    updateReadyStatus();
+  }
+
+  function setReadyBadge(el, on, pIdx) {
+    if (!el) return;
+    const key = (on ? '1' : '0') + (game.demo ? 'd' : 'c');
+    if (el.dataset.on === key) return;
+    el.dataset.on = key;
+    el.classList.toggle('ok', on);
+    const name = PLAYER_COLORS[pIdx].name;
+    el.querySelector('.rb-state').textContent = on
+      ? (game.demo ? `${name} 데모 준비 완료` : `${name} 인식 완료`)
+      : `${name} 구역에 서 주세요…`;
+    el.querySelector('.rb-icon').textContent = on ? '✅' : '⏳';
+  }
+
+  function updateReadyStatus() {
+    if (game.phase !== 'ready') return;
+    const n = state.playerCount;
+    let z;
+    if (game.demo) {
+      z = new Array(n).fill(true);
+    } else {
+      z = assignZones(game.detected.landmarks, n);
+      game.zones = z;
+    }
+    let ok = 0;
+    for (let i = 0; i < n; i++) {
+      const on = !!z[i];
+      if (on) ok++;
+      setReadyBadge(els.readyBadges.children[i], on, i);
+    }
+    const chips = els.zoneLabels.children;
+    for (let i = 0; i < chips.length; i++) chips[i].classList.toggle('dim', !z[i]);
+    const allReady = ok === n;
+    const note = allReady
+      ? (game.demo ? '🎉 데모 준비 완료! [댄스 시작!]을 눌러 주세요!' : '🎉 모두 인식됐어요! [댄스 시작!]을 눌러 주세요!')
+      : `${n - ok}명 더 인식되면 [댄스 시작!] 버튼이 켜져요.`;
+    if (allReady !== ready.allReady || note !== ready.lastNote) {
+      ready.allReady = allReady;
+      ready.lastNote = note;
+      els.btnDanceStart.disabled = !allReady;
+      els.btnDanceStart.classList.toggle('armed', allReady);
+      els.readyWaitNote.textContent = note;
+      els.readyWaitNote.classList.toggle('ok', allReady);
+    }
+  }
+
   async function startGame(track) {
-    if (['loading', 'countdown', 'playing', 'paused'].includes(game.phase)) return;
+    if (['loading', 'ready', 'countdown', 'playing', 'paused'].includes(game.phase)) return;
     game.finishToken = (game.finishToken || 0) + 1; // invalidate any pending timelapse build
     if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } game.tlUrl = null; }
     if (game.timelapse) { try { game.timelapse.stop(); } catch (e) { /* ignore */ } game.timelapse = null; }
     game.song = track;
     game.demo = false;
-    game.timeline = DP.tracks.buildChoreoTimeline(track);
+    game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
     game.blockIdx = -1; game.blockFinalized = true;
     game.t = 0; game.lastT = 0;
@@ -634,6 +880,7 @@
     game.phase = 'loading';
     ensureEngineInGesture(); // must run inside the click gesture
     openStageUI();
+    hideReadyOverlay();
     setLoading(true, '카메라를 준비하고 있어요…', 12, '카메라 권한 팝업이 나오면 [허용]을 눌러 주세요!');
     await nextTick();
     try {
@@ -655,10 +902,20 @@
       return;
     }
     if (game.phase !== 'loading') return;
-    setLoading(true, '거의 다 됐어요!', 92, '3초 세면 바로 시작해요!');
-    await sleep(220);
+    setLoading(true, '카메라 준비 완료!', 100, '잠시만요…');
+    await sleep(160);
     if (game.phase !== 'loading') return;
     hideLoading();
+    // Do NOT start yet: wait on the ready overlay until everyone is recognised
+    // and the user presses [댄스 시작!].
+    game.phase = 'ready';
+    game.detected = { landmarks: [], time: 0 };
+    showReadyOverlay();
+    const choice = await waitForReadyChoice();
+    hideReadyOverlay();
+    if (choice === 'home') { quitToHome(); return; }
+    if (choice === 'demo') { stopCamera(); await startDemo(); return; }
+    if (game.phase !== 'ready') return;
     game.phase = 'countdown';
     await runCountdown();
     if (game.phase !== 'countdown') return;
@@ -671,15 +928,21 @@
     if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } game.tlUrl = null; }
     game.song = track;
     game.demo = true;
-    game.timeline = DP.tracks.buildChoreoTimeline(track);
+    game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
     game.blockIdx = -1; game.blockFinalized = true;
     game.t = 0; game.lastT = 0;
     game.zones = []; game.zoneMatch = []; game.zoneFlash = []; game.particles = []; game.demoPlan = [];
-    game.phase = 'countdown';
+    game.detected = { landmarks: [], time: 0 };
+    game.phase = 'ready';
     ensureEngineInGesture();
     openStageUI();
     hideLoading();
+    showReadyOverlay();
+    const choice = await waitForReadyChoice();
+    hideReadyOverlay();
+    if (choice === 'home' || game.phase !== 'ready') { if (choice === 'home') quitToHome(); return; }
+    game.phase = 'countdown';
     await runCountdown();
     if (game.phase !== 'countdown') return;
     beginPlay();
@@ -761,7 +1024,8 @@
     for (let i = 0; i < n; i++) {
       const item = z[i];
       if (!item || !blk) { game.zoneMatch[i] = { matched: false, score: 0 }; continue; }
-      const r = DP.poses.evaluate(blk.poseId, item.lm, aspect);
+      const pid = (blk.poses && blk.poses[i]) || blk.poseId;
+      const r = DP.poses.evaluate(pid, item.lm, aspect);
       game.zoneMatch[i] = { matched: r.match, score: r.score };
     }
     const chips = els.zoneLabels.children;
@@ -938,7 +1202,9 @@
     stopCamera();
     els.pauseOverlay.classList.add('hidden');
     els.loadingOverlay.classList.add('hidden');
+    els.readyOverlay.classList.add('hidden');
     els.countdown.classList.add('hidden');
+    readyResolver = null;
     game.phase = 'idle';
     showScreen('home');
   }
@@ -1035,7 +1301,7 @@
     showScreen('result');
     const song = game.song;
     els.resultTitle.textContent = reason === 'complete' ? '🎉 춤 완료! 멋졌어요!' : '🎉 오늘의 춤 기록!';
-    els.resultSong.textContent = `${song.emoji || '🎵'} ${song.title} · ${fmtTime(song.duration)} · 타임랩스 ${state.tlSpeed}배속`;
+    els.resultSong.textContent = `${song.emoji || '🎵'} ${song.title}${song.isExternal ? ` (${song.bpm} BPM · 무음)` : ''} · ${fmtTime(song.duration)} · 타임랩스 ${state.tlSpeed}배속`;
     const ranked = game.players.map((p, i) => ({ p, i })).sort((a, b) => b.p.score - a.p.score || a.i - b.i);
     const medals = ['🥇', '🥈', '🥉'];
     els.podium.innerHTML = '';
@@ -1144,7 +1410,7 @@
       ctx.font = `700 ${Math.round(Math.max(13, m * 0.024))}px "Noto Sans KR", sans-serif`;
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 8;
-      ctx.fillText('🎮 데모 모드 · 카메라 없이 체험 중', 14, Math.min(h * 0.1, 76) + 16);
+      ctx.fillText(w < 900 ? '🎮 데모 모드' : '🎮 데모 모드 · 카메라 없이 체험 중', 14, Math.min(h * 0.1, 76) + 16);
       ctx.restore();
     }
   }
@@ -1314,7 +1580,7 @@
     ctx.shadowColor = 'rgba(0,0,0,0.65)'; ctx.shadowBlur = 6;
     ctx.font = 'bold 24px "Jua", "Noto Sans KR", sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(`${song.emoji || '🎵'} ${song.title}`, 16, h - 32);
+    ctx.fillText(`${song.emoji || '🎵'} ${song.title}${song.isExternal ? ' ' + song.bpm + 'BPM' : ''}`, 16, h - 32);
     ctx.font = 'bold 14px "Noto Sans KR", sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.9)';
     ctx.fillText(`${fmtDate(new Date())} · 타임랩스 ${state.tlSpeed}배속 · ${state.playerCount}명`, 16, h - 11);
@@ -1351,6 +1617,9 @@
       const t = musicTime();
       updateGame(t);
       if (state.screen !== 'stage' || game.phase !== 'playing') { renderStage(ts); return; }
+    } else if (game.phase === 'ready') {
+      runDetection();
+      updateReadyStatus();
     } else if (game.phase === 'countdown' || game.phase === 'loading') {
       runDetection();
     }
@@ -1370,13 +1639,15 @@
     state, game,
     get tracks() { return DP.tracks.TRACKS; },
     get landmarker() { return landmarker; },
-    startGame, startDemo, finishGame, goHome, selectTrack,
+    startGame, startDemo, finishGame, goHome, selectTrack, selectExternal, makeExternalTrack,
     assignZones,
     debug: {
       finish: () => finishGame('early'),
       beginPlay,
       musicTime,
       setScreen: showScreen,
+      resolveReady,
+      updateReadyStatus,
     },
   };
 
