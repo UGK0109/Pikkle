@@ -706,7 +706,9 @@
     }
     const outData = out.getChannelData(0);
     const STEPS_PER_CHUNK = 32; // 2 bars per chunk
-    const PRE_ROLL_SEC = 2.4;  // longer than 1 bar (max 2.31s at 104 BPM) so boundary notes/echoes carry over
+    // Pre-roll starts one bar before the chunk (longest bar = 240/104 s) so boundary
+    // notes, pad tails and delay echoes carry over; +0.12s covers the delay tail.
+    const PRE_ROLL_SEC = Math.min(2.4, 240 / track.bpm + 0.12);
     const MASTER_GAIN = 0.82;
     for (let chunkStartStep = 0; chunkStartStep < totalSteps; chunkStartStep += STEPS_PER_CHUNK) {
       const chunkEndStep = Math.min(totalSteps, chunkStartStep + STEPS_PER_CHUNK);

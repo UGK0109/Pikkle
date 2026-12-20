@@ -382,7 +382,7 @@ button { font-family: inherit; }
 .coach-mode { background: rgba(255, 255, 255, .16); border-radius: 999px; padding: 2px 11px; color: #fff; white-space: nowrap; }
 .coach-mode[data-mode="point"] { background: linear-gradient(90deg, #ff4fa3, #ff9a3d); animation: modePulse .7s ease-in-out infinite alternate; }
 @keyframes modePulse { from { filter: brightness(1); transform: scale(1); } to { filter: brightness(1.15); transform: scale(1.04); } }
-.coach-cards { display: grid; grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); gap: 8px; }
+.coach-cards { display: grid; grid-template-columns: repeat(var(--n, 1), max-content); justify-content: center; gap: 8px; }
 .coach-cards.single { grid-template-columns: 1fr; }
 .coach-card { position: relative; }
 .coach-card.multi {
@@ -442,7 +442,7 @@ button { font-family: inherit; }
   padding: 7px 10px;
   border: 2px solid rgba(255, 255, 255, .35);
   display: flex; flex-direction: column; align-items: center;
-  min-width: 84px; max-width: 290px;
+  min-width: 84px; max-width: 340px;
   margin-top: 6px;
 }
 .next-label { font-size: clamp(.6rem, 1.7vmin, .78rem); font-weight: 800; color: #ffd60a; white-space: nowrap; }
@@ -451,10 +451,10 @@ button { font-family: inherit; }
 .next-name { font-weight: 800; font-size: clamp(.66rem, 1.9vmin, .88rem); white-space: nowrap; }
 .next-emoji { font-size: clamp(1rem, 2.8vmin, 1.4rem); line-height: 1.1; }
 .next-coaches { display: flex; gap: 4px; }
-.next-coach { display: flex; flex-direction: column; align-items: center; gap: 0; background: rgba(255, 255, 255, .12); border-radius: 10px; padding: 3px 6px; min-width: 58px; }
+.next-coach { display: flex; flex-direction: column; align-items: center; gap: 0; background: rgba(255, 255, 255, .12); border-radius: 10px; padding: 3px 6px; min-width: 58px; max-width: 96px; }
 .nc-badge { font-size: clamp(.54rem, 1.5vmin, .72rem); font-weight: 900; color: var(--pc); line-height: 1.2; }
 .nc-emoji { font-size: clamp(.92rem, 2.5vmin, 1.3rem); line-height: 1.15; }
-.nc-name { font-weight: 800; font-size: clamp(.56rem, 1.7vmin, .78rem); white-space: nowrap; }
+.nc-name { font-weight: 800; font-size: clamp(.56rem, 1.7vmin, .78rem); white-space: normal; text-align: center; line-height: 1.05; word-break: keep-all; }
 
 .players-bar {
   --n: 1;
