@@ -680,8 +680,8 @@
     }
     const outData = out.getChannelData(0);
     const STEPS_PER_CHUNK = 32; // 2 bars per chunk
-    const PRE_ROLL_SEC = 3.0;  // longer than 1 bar (max 2.31s at 104 BPM) + note tails
-    const MASTER_GAIN = 0.82;  // headroom for the lite offline voices (peak stays < 1.0)
+    const PRE_ROLL_SEC = 2.4;  // longer than 1 bar (max 2.31s at 104 BPM) so boundary notes/echoes carry over
+    const MASTER_GAIN = 0.82;
     for (let chunkStartStep = 0; chunkStartStep < totalSteps; chunkStartStep += STEPS_PER_CHUNK) {
       const chunkEndStep = Math.min(totalSteps, chunkStartStep + STEPS_PER_CHUNK);
       const isLast = chunkEndStep >= totalSteps;
@@ -713,6 +713,17 @@
       if (!rendered || !rendered.length) throw new Error('Offline render returned an empty chunk');
       const src = rendered.getChannelData(0);
       outData.set(src.subarray(preRollSamples, preRollSamples + coreFrames), startSample);
+    }
+    // Safety limiter: if stacked voices push the mix above full scale, scale the whole
+    // track down uniformly so playback never clips (and stays fair across songs).
+    let peak = 0;
+    for (let i = 0; i < totalFrames; i++) {
+      const a = outData[i] < 0 ? -outData[i] : outData[i];
+      if (a > peak) peak = a;
+    }
+    if (peak > 0.95) {
+      const k = 0.95 / peak;
+      for (let i = 0; i < totalFrames; i++) outData[i] *= k;
     }
     // Tiny fade-out over the last ~80ms so the track never ends with a click; the
     // timeline length stays identical to track.duration.
