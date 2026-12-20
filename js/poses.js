@@ -37,7 +37,7 @@
     const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, v: Math.min(a.v, b.v) });
     const shMid = mid(shL, shR);
     const hipMid = mid(hipL, hipR);
-    const sw = Math.max(dist(shL, shR), 0.09); // shoulder width
+    const sw = Math.max(dist(shL, shR), 0.02); // shoulder width
     const torsoLen = Math.max(dist(shMid, hipMid), 0.001);
     const legsOk = (kn, an) => kn.v > 0.25 && an.v > 0.25;
     const kneeL = legsOk(knL, anL) ? angleDeg(hipL, knL, anL) : null;
