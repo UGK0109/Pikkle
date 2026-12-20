@@ -1882,7 +1882,8 @@
       if (age > 1100) continue;
       const info = GRADE_INFO[f.grade];
       const cx = r.dx + (r.dw * (i + 0.5)) / n;
-      const cy = r.dy + r.dh * 0.3;
+      // portrait: coaches fill the top, so show the stamp in the open middle area
+      const cy = r.dy + r.dh * (ch > cw ? 0.54 : 0.3);
       const prog = age / 1100;
       const scale = prog < 0.2 ? 0.6 + (prog / 0.2) * 0.6 : 1.1 - prog * 0.15;
       ctx.save();
