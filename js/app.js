@@ -1922,6 +1922,11 @@
       ctx.restore();
     } else {
       drawPartyBackdrop(ctx, w, h, performance.now(), false);
+      // Demo mode: keep the dancing demo skeletons in the time-lapse frames too.
+      const dlms = game.demoLms || [];
+      for (let i = 0; i < dlms.length; i++) {
+        if (dlms[i]) drawSkeleton(ctx, dlms[i], { dx: 0, dy: 0, dw: w, dh: h }, PLAYER_COLORS[i].hex, 5);
+      }
     }
     const t = Math.min(game.t, song.duration);
     // top progress bar
