@@ -850,9 +850,11 @@
     { id: 'anL', kind: 'p', pt: 'anL', ref: 'hipMid', vis: 'anL', leg: true, base: 0.26, tol: 0.50 },
     { id: 'anR', kind: 'p', pt: 'anR', ref: 'hipMid', vis: 'anR', leg: true, base: 0.26, tol: 0.50 },
     { id: 'head', kind: 'p', pt: 'head', ref: 'shMid', vis: 'head', base: 0.40, tol: 0.46 },
-    { id: 'shTilt', kind: 's', calc: (g) => (g.shR.y - g.shL.y) / g.sw, base: 0.42, tol: 0.34 },
-    { id: 'lean', kind: 's', calc: (g) => (g.shMid.x - g.hipMid.x) / g.torsoLen, base: 0.55, tol: 0.36 },
-    { id: 'hipTilt', kind: 's', calc: (g) => (g.hipR.y - g.hipL.y) / g.sw, base: 0.16, tol: 0.32 },
+    // Rotation features are true angles (radians), so they compare cleanly between
+    // the cartoon dancer and real human proportions.
+    { id: 'shTilt', kind: 's', calc: (g) => Math.atan2(g.shR.y - g.shL.y, Math.abs(g.shR.x - g.shL.x) || 1), base: 0.42, tol: 0.34 },
+    { id: 'lean', kind: 's', calc: (g) => Math.atan2(g.shMid.x - g.hipMid.x, Math.max(0.02, g.hipMid.y - g.shMid.y)), base: 0.55, tol: 0.32 },
+    { id: 'hipTilt', kind: 's', calc: (g) => Math.atan2(g.hipR.y - g.hipL.y, Math.abs(g.hipR.x - g.hipL.x) || 1), base: 0.16, tol: 0.30 },
   ];
   function featuresOf(g) {
     const out = {};
@@ -932,9 +934,12 @@
     const t = opts.time || 0;
     const lm = new Array(33);
     for (let i = 0; i < 33; i++) lm[i] = { x: 0.5, y: 0.5, z: 0, visibility: 1 };
-    const Y0 = 0.16, Y1 = 0.88;
+    const Y0 = 0.28, Y1 = 0.86;
+    // Human-like demo skeleton: isotropic, centred in each player's zone. Scaling x and
+    // y independently is safe because every feature is normalised per axis.
+    const spanX = Math.min(0.9 / N, 0.26);
     const put = (i, p) => {
-      const mx = clampN((playerIdx + clampN(p.x / 120, 0.02, 0.98)) / N, 0, 1);
+      const mx = clampN((playerIdx + 0.5) / N + ((p.x / 120) - 0.5) * spanX, 0.01, 0.99);
       let nx = 1 - mx, ny = Y0 + clampN(p.y / 150, 0, 1) * (Y1 - Y0);
       if (noise > 0) {
         const k = i * 97.13;
@@ -946,6 +951,9 @@
     put(0, j.head); put(11, j.shL); put(12, j.shR);
     put(13, j.elL); put(14, j.elR); put(15, j.wrL); put(16, j.wrR);
     put(23, j.hipL); put(24, j.hipR); put(25, j.knL); put(26, j.knR); put(27, j.anL); put(28, j.anR);
+    // ears (7, 8) sit at the sides of the head so the skeleton has no stray lines
+    lm[7].x = lm[0].x - 0.014; lm[7].y = lm[0].y + 0.002;
+    lm[8].x = lm[0].x + 0.014; lm[8].y = lm[0].y + 0.002;
     return lm;
   }
 
