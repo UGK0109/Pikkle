@@ -449,13 +449,13 @@
 
   function exprSVG(idx, p, kind, hideAttr) {
     const openEye = (cx, dir) =>
-      `<ellipse cx="${f1(cx)}" cy="0.9" rx="3.1" ry="3.7" fill="#ffffff" stroke="${INK}" stroke-width="1.1"/>` +
-      `<circle cx="${f1(cx + 0.15)}" cy="1.05" r="2.55" fill="url(#dpi-iris-${idx})"/>` +
-      `<circle cx="${f1(cx + 0.15)}" cy="1.1" r="1.15" fill="#1a0b2e"/>` +
-      `<circle cx="${f1(cx - 0.85)}" cy="0.0" r="0.95" fill="#ffffff"/>` +
-      `<circle cx="${f1(cx + 1.05)}" cy="2.05" r="0.5" fill="#ffffff" fill-opacity=".9"/>` +
-      `<path d="M ${f1(cx - 3.4)} -0.5 Q ${f1(cx)} -4.4 ${f1(cx + 3.4)} -0.5" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/>` +
-      `<path d="M ${f1(cx + dir * 3.1)} -1.4 L ${f1(cx + dir * 4.5)} -2.3" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>`;
+      `<ellipse cx="${f1(cx)}" cy="1.0" rx="2.9" ry="3.5" fill="#ffffff" stroke="${p.skinShade}" stroke-opacity=".55" stroke-width=".8"/>` +
+      `<circle cx="${f1(cx + 0.15)}" cy="1.2" r="2.5" fill="url(#dpi-iris-${idx})"/>` +
+      `<circle cx="${f1(cx + 0.15)}" cy="1.3" r="1.2" fill="#1a0b2e"/>` +
+      `<circle cx="${f1(cx - 0.75)}" cy="0.15" r="0.95" fill="#ffffff"/>` +
+      `<circle cx="${f1(cx + 1.05)}" cy="2.25" r="0.5" fill="#ffffff" fill-opacity=".9"/>` +
+      `<path d="M ${f1(cx - 3.5)} 0.1 Q ${f1(cx)} -4.9 ${f1(cx + 3.5)} 0.1" fill="none" stroke="${INK}" stroke-width="2.1" stroke-linecap="round"/>` +
+      `<path d="M ${f1(cx + dir * 3.3)} -1.2 L ${f1(cx + dir * 4.6)} -2.2" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>`;
     const arcEye = (cx, dir) =>
       `<path d="M ${f1(cx - 3.4)} 2.0 Q ${f1(cx)} -2.8 ${f1(cx + 3.4)} 2.0" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>` +
       `<path d="M ${f1(cx + dir * 3.1)} 1.0 L ${f1(cx + dir * 4.5)} 0.2" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round"/>`;
@@ -959,9 +959,9 @@
     // Landing knee cushion: when a jump comes back down, add a soft squash that decays.
     if (a.prevLift < -1.5 && a.cur.lift >= -1.5) {
       const speed = Math.min(12, a.cur.lift - a.prevLift);
-      a.cushion = Math.max(a.cushion, 0.45 + speed * 0.09);
+      a.cushion = Math.max(a.cushion, 0.7 + speed * 0.14);
     }
-    a.cushion *= Math.exp(-dt / 0.12);
+    a.cushion *= Math.exp(-dt / 0.14);
     if (a.cushion < 0.01) a.cushion = 0;
     a.prevLift = a.cur.lift;
 
@@ -976,9 +976,9 @@
     const dSway = a.cur.sway - lag.sway;
     const tSec = now / 1000;
     const hairSwing = Math.max(-26, Math.min(26,
-      -dHead * 1.45 - dCx * 1.1 + Math.sin(tSec * 2.4 + a.player * 1.9) * 1.1));
+      -dHead * 2.4 - dCx * 1.8 + Math.sin(tSec * 2.4 + a.player * 1.9) * 1.6));
     const clothSwing = Math.max(-20, Math.min(20,
-      -dSway * 1.5 - dCx * 1.2 + Math.sin(tSec * 2.8 + a.player * 2.3) * 1.3));
+      -dSway * 2.5 - dCx * 2.0 + Math.sin(tSec * 2.8 + a.player * 2.3) * 1.8));
 
     // Expressions: sparkling smile, natural blinks, occasional wink, happy during heart/star moves.
     if (!a.nextBlinkAt) { a.nextBlinkAt = now + 1400 + rand01(a) * 2600; a.nextWinkAt = now + 2600 + rand01(a) * 3600; }
@@ -992,8 +992,8 @@
 
     // Effective rig folds in the landing cushion, then IK solves the joints.
     const eff = cloneRig(a.cur);
-    eff.crouch = Math.min(0.8, eff.crouch + a.cushion * 0.34);
-    const joints = rigToJoints(eff);
+    eff.crouch = Math.min(0.85, eff.crouch + a.cushion * 0.5);
+    const joints = rigToJoints(eff, a.prevJoints);
     const headAng = eff.lean + eff.headTilt;
     const geom = computeIdolGeom(joints, { torsoAng: eff.lean, headAng });
 
@@ -1056,7 +1056,9 @@
 
   // 2-bone IK: returns the elbow/knee joint closest to the limb's outward side.
   // `outward` = -1 for left limbs (prefer smaller x), +1 for right limbs.
-  function solveLimb(sx, sy, tx, ty, l1, l2, outward) {
+  // `hint` (optional previous joint position) keeps the elbow on the same side
+  // across frames, so arms that swing past the shoulder line never snap.
+  function solveLimb(sx, sy, tx, ty, l1, l2, outward, hint) {
     let dx = tx - sx, dy = ty - sy;
     let d = Math.hypot(dx, dy);
     const maxD = l1 + l2 - 0.2, minD = Math.abs(l1 - l2) + 0.4;
@@ -1069,7 +1071,14 @@
     const px = -uy, py = ux;
     const e1 = { x: sx + ux * a + px * h, y: sy + uy * a + py * h };
     const e2 = { x: sx + ux * a - px * h, y: sy + uy * a - py * h };
-    const e = (outward < 0 ? (e1.x <= e2.x ? e1 : e2) : (e1.x >= e2.x ? e1 : e2));
+    let e;
+    if (hint) {
+      const d1 = (e1.x - hint.x) * (e1.x - hint.x) + (e1.y - hint.y) * (e1.y - hint.y);
+      const d2 = (e2.x - hint.x) * (e2.x - hint.x) + (e2.y - hint.y) * (e2.y - hint.y);
+      e = d1 <= d2 ? e1 : e2;
+    } else {
+      e = (outward < 0 ? (e1.x <= e2.x ? e1 : e2) : (e1.x >= e2.x ? e1 : e2));
+    }
     return { joint: e, end: { x: tx, y: ty } };
   }
 
@@ -1096,7 +1105,7 @@
   }
   function rigFromKey(k) { return Object.assign(defaultRig(), k); }
 
-  function rigToJoints(r) {
+  function rigToJoints(r, prev) {
     r = r || defaultRig();
     const lift = r.lift || 0;
     const anL = { x: r.cx + r.footL.x, y: RIG.groundY + lift + r.footL.y };
@@ -1119,8 +1128,8 @@
     const nv = rot2({ x: 0, y: -11 }, (r.lean || 0) * 0.7 + (r.headTilt || 0) * 0.5);
     const neck = { x: shMid.x + nv.x, y: shMid.y + nv.y };
     const hlT = rot2(r.handL, r.lean || 0), hrT = rot2(r.handR, r.lean || 0);
-    const armL = solveLimb(shL.x, shL.y, shMid.x + hlT.x, shMid.y + hlT.y, RIG.armUp, RIG.armFore, -1);
-    const armR = solveLimb(shR.x, shR.y, shMid.x + hrT.x, shMid.y + hrT.y, RIG.armUp, RIG.armFore, 1);
+    const armL = solveLimb(shL.x, shL.y, shMid.x + hlT.x, shMid.y + hlT.y, RIG.armUp, RIG.armFore, -1, prev && prev.elL);
+    const armR = solveLimb(shR.x, shR.y, shMid.x + hrT.x, shMid.y + hrT.y, RIG.armUp, RIG.armFore, 1, prev && prev.elR);
     const legL = solveLimb(hipL.x, hipL.y, anL.x, anL.y, RIG.legUp, RIG.legFore, -1);
     const legR = solveLimb(hipR.x, hipR.y, anR.x, anR.y, RIG.legUp, RIG.legFore, 1);
     return {

@@ -512,6 +512,7 @@ button { font-family: inherit; }
 .countdown.pop { animation: cdPop .75s ease-out; }
 @keyframes cdPop { 0% { transform: scale(.3); opacity: 0; } 40% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1.5); opacity: 0; } }
 
+#loading-overlay { z-index: 40; }
 .overlay {
   position: absolute; inset: 0; z-index: 30;
   display: grid; place-items: center;
