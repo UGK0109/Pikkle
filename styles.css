@@ -800,6 +800,17 @@ button { font-family: inherit; }
   .ready-music-note { display: none; }
   .hud-right .fs-icon-btn .fs-text { display: none; }
   .hud-right .fs-icon-btn { padding: 0; }
+
+  /* pause / loading overlays: two-column compact buttons so every button fits in 390px height */
+  .overlay { padding: 6px; }
+  .overlay-card { padding: 10px 14px; border-radius: 18px; max-width: min(92vw, 520px); }
+  .overlay-card h2 { font-size: 1rem; margin: 2px 0 4px; }
+  .overlay-btns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+  .overlay-btns .big-btn { min-height: 34px; padding: 4px 10px; font-size: clamp(.72rem, 2vh, .95rem); box-shadow: 0 3px 0 rgba(0, 0, 0, .22), 0 4px 10px rgba(0, 0, 0, .18); }
+  .overlay-btns .big-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, .22); }
+  .loading-card .loading-spinner { width: 30px; height: 30px; border-width: 5px; }
+  .loading-card .loading-sub { font-size: .68rem; margin-top: 4px; line-height: 1.25; }
+  .loading-bar { height: 8px; margin-top: 5px; }
 }
 @media (orientation: landscape) and (min-width: 900px) {
   .home-scroll { max-width: 1180px; }
