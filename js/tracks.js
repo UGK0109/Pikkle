@@ -70,9 +70,17 @@
     kpop: ['#ff6fb5', '#8a7bff'],
   };
 
+  // Every built-in track is extended to at least 65 seconds (1분 5초 이상) and kept
+  // within 65~85 seconds by choosing a whole number of bars. The offline pre-render
+  // buffer is sized from this exact `duration`, so the two always match.
+  const MIN_TRACK_SEC = 65;
+  const MAX_TRACK_SEC = 85;
   const TRACKS = RAW_TRACKS.map((t, i) => {
-    const bars = Math.max(8, Math.round((t.target * t.bpm) / 240));
-    const duration = (bars * 240) / t.bpm;
+    const wanted = Math.min(MAX_TRACK_SEC, Math.max(MIN_TRACK_SEC, t.target * 1.45));
+    let bars = Math.max(8, Math.round((wanted * t.bpm) / 240));
+    let duration = (bars * 240) / t.bpm;
+    while (duration < MIN_TRACK_SEC) { bars++; duration = (bars * 240) / t.bpm; }
+    while (duration > MAX_TRACK_SEC && bars > 1) { bars--; duration = (bars * 240) / t.bpm; }
     const cols = STYLE_COLORS[t.style];
     return Object.assign({}, t, {
       id: 'track-' + String(i + 1).padStart(2, '0'),
@@ -168,7 +176,8 @@
     if (n >= 4) s[1] = 'intro';
     s[n - 1] = 'outro';
     let i = n >= 4 ? 2 : 1;
-    const plan = [['verse', 4], ['chorus', 8], ['build', 2], ['chorus', 8], ['verse', 4], ['chorus', 8]];
+    // Longer songs (65~85s) cycle verse/chorus twice, then a build into the final choruses.
+    const plan = [['verse', 4], ['chorus', 8], ['verse', 4], ['chorus', 8], ['build', 2], ['chorus', 8], ['verse', 4], ['chorus', 8]];
     let p = 0;
     while (i < n - 1) {
       let kind = plan[Math.min(p, plan.length - 1)][0];
@@ -421,11 +430,10 @@
       this.ctx = null;
       this.ready = false;
     }
-    init() {
-      if (this.ctx) return this.ctx;
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      const ctx = (this.ctx = new AC({ latencyHint: 'interactive' }));
+    // Builds the master chain (compressor + master gain + delay send + noise buffer)
+    // on any BaseAudioContext — both the live AudioContext and an OfflineAudioContext.
+    buildGraph(ctx) {
+      this.ctx = ctx;
       const comp = (this.comp = ctx.createDynamicsCompressor());
       comp.threshold.value = -16; comp.knee.value = 18; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.16;
       const master = (this.master = ctx.createGain());
@@ -445,6 +453,12 @@
       }
       this.ready = true;
       return ctx;
+    }
+    init() {
+      if (this.ctx) return this.ctx;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      return this.buildGraph(new AC({ latencyHint: 'interactive' }));
     }
     newSession() {
       const g = this.ctx.createGain();
@@ -588,6 +602,42 @@
     }
   }
 
+  // Renders a whole track's Web Audio event graph into ONE stereo AudioBuffer with an
+  // OfflineAudioContext. During play only a single AudioBufferSourceNode runs, so heavy
+  // main-thread work (MediaPipe inference) can no longer cause audio drop-outs.
+  // The buffer length is frames = round(track.duration * sampleRate) so its duration
+  // matches the gameplay timeline (track.duration) exactly (within half a sample).
+  async function renderTrackToBuffer(track, sampleRate) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!OAC) throw new Error('OfflineAudioContext is not supported in this browser');
+    if (!track || !track.duration || !track.bars) throw new Error('Invalid track for offline render');
+    const sr = Math.max(8000, Math.round(sampleRate || 44100));
+    const frames = Math.max(1, Math.round(track.duration * sr));
+    const octx = new OAC(2, frames, sr);
+    const offline = new AudioEngine();
+    offline.buildGraph(octx);
+    const music = new TrackMusic(track);
+    const dest = offline.master;
+    for (let step = 0; step < music.totalSteps; step++) {
+      const t = step * music.stepSec;
+      if (t >= track.duration) break;
+      const list = music.events[step];
+      for (let i = 0; i < list.length; i++) offline.playEvent(list[i], t, music.stepSec, dest);
+    }
+    // Tiny fade over the last ~80ms so the buffer never ends with a click, while the
+    // timeline length stays identical to track.duration.
+    try {
+      const mg = offline.master.gain;
+      const fadeStart = Math.max(0, track.duration - 0.08);
+      mg.setValueAtTime(0.9, 0);
+      mg.setValueAtTime(0.9, fadeStart);
+      mg.linearRampToValueAtTime(0.0001, track.duration);
+    } catch (e) { /* keep default master gain if automation fails */ }
+    const buffer = await octx.startRendering();
+    if (!buffer || !buffer.length) throw new Error('Offline render returned an empty buffer');
+    return buffer;
+  }
+
   // ------------------------------------------------------- choreography map
   // Multi-coach choreography: every block has per-player poses (`poses[i]`).
   //  - sync  block (칼군무): every player does the same move.
@@ -674,6 +724,9 @@
     buildEvents,
     buildSections,
     buildChoreoTimeline,
+    renderTrackToBuffer,
+    MIN_TRACK_SEC,
+    MAX_TRACK_SEC,
     degreeToMidi,
     mulberry32,
   };

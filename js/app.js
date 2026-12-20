@@ -41,6 +41,7 @@
     screen: 'home',
     customUrl: null,
     externalBpm: 120,
+    fitMode: 'contain', // 'contain' = 🔍 넓게 보기 (default) · 'cover' = 🖼 꽉 채우기
   };
 
   const game = {
@@ -74,7 +75,14 @@
   let landmarkerPromise = null;
   let engine = null;
   let audioEl = null;
-  const synth = { timer: null, session: null, music: null, startCtx: 0, nextStep: 0, totalSteps: 0, stepSec: 0, fallbackStart: 0 };
+  const synth = { timer: null, session: null, music: null, source: null, startCtx: 0, nextStep: 0, totalSteps: 0, stepSec: 0, fallbackStart: 0 };
+  // Pre-rendered OfflineAudioContext buffers (one per track, keyed by id/bpm/bars/duration).
+  // Playing a single AudioBufferSourceNode keeps music smooth even while MediaPipe runs.
+  const preparedBuffers = new Map();
+  const MAX_PREPARED_BUFFERS = 2;
+  const PRERENDER_SAMPLE_RATE = 44100;
+  const DETECT_INTERVAL_MS = 62; // ~16fps MediaPipe inference (55~65ms) to cut mobile CPU/heat
+  let toastTimer = null;
 
   // ---------------------------------------------------------------- helpers
   function escapeHtml(s) {
@@ -103,9 +111,11 @@
       'speed-select', 'diff-filter', 'track-grid', 'custom-card', 'custom-file', 'custom-meta', 'song-count',
       'external-card', 'external-meta', 'external-panel', 'external-bpm',
       'selection-info', 'btn-start', 'stage-canvas', 'cam-video', 'tl-canvas', 'zone-labels', 'hud-emoji', 'hud-title',
-      'hud-progress-fill', 'rec-speed', 'rec-frames', 'hud-time', 'btn-pause', 'coach-panel', 'coach-cards',
+      'hud-progress-fill', 'rec-speed', 'rec-frames', 'hud-time', 'btn-pause', 'btn-fullscreen', 'coach-panel', 'coach-cards',
       'coach-mode', 'pose-count', 'pose-total', 'next-card', 'next-body', 'pose-timer-fill',
       'players-bar', 'countdown', 'pause-overlay', 'btn-resume', 'btn-switch-cam', 'btn-finish', 'btn-quit',
+      'btn-pause-fit', 'btn-pause-fullscreen', 'btn-ready-fullscreen', 'btn-ready-fit', 'btn-result-fullscreen',
+      'ready-music-note', 'toast',
       'loading-overlay', 'loading-spinner', 'loading-text', 'loading-sub', 'loading-bar-fill', 'loading-actions',
       'btn-loading-retry', 'btn-loading-demo', 'btn-loading-home',
       'ready-overlay', 'ready-card', 'ready-kicker', 'ready-title', 'ready-sub', 'ready-badges', 'ready-wait-note',
@@ -125,6 +135,81 @@
     els.screenHome.classList.toggle('active', name === 'home');
     els.screenStage.classList.toggle('active', name === 'stage');
     els.screenResult.classList.toggle('active', name === 'result');
+  }
+
+  // ------------------------------------------------- fullscreen / view fit
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fullscreenSupported() {
+    const el = document.documentElement;
+    return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function showToast(msg, ms) {
+    if (!els.toast) return;
+    els.toast.textContent = msg;
+    els.toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.add('hidden'), ms || 2200);
+  }
+  function updateFullscreenUI() {
+    const on = !!fsElement();
+    const supported = fullscreenSupported();
+    document.querySelectorAll('.js-fs-toggle').forEach((b) => {
+      b.classList.toggle('fs-on', on);
+      b.classList.toggle('fs-unsupported', !supported);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.setAttribute('aria-label', on ? '전체 화면 종료' : '전체 화면 켜기');
+      b.title = on ? '전체 화면 종료' : '전체 화면';
+      const icon = b.querySelector('.fs-icon');
+      if (icon) icon.textContent = on ? '🗗' : '⛶';
+      const text = b.querySelector('.fs-text');
+      if (text) text.textContent = on ? '전체화면 종료' : '전체화면';
+    });
+    document.documentElement.classList.toggle('is-fullscreen', on);
+  }
+  async function toggleFullscreen() {
+    if (!fullscreenSupported()) {
+      showToast('이 브라우저는 전체 화면을 지원하지 않아요. 다른 브라우저(Chrome)나 홈 화면에 추가해서 열어 주세요!');
+      return;
+    }
+    try {
+      if (fsElement()) {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } else {
+        const el = document.documentElement;
+        if (el.requestFullscreen) {
+          try { await el.requestFullscreen({ navigationUI: 'hide' }); }
+          catch (e1) { await el.requestFullscreen(); }
+        } else {
+          const r = el.webkitRequestFullscreen();
+          if (r && r.then) await r;
+        }
+      }
+    } catch (e) {
+      console.warn('fullscreen toggle failed', e);
+      showToast('전체 화면으로 전환하지 못했어요.');
+    }
+    updateFullscreenUI();
+  }
+  function updateFitUI() {
+    const contain = state.fitMode !== 'cover';
+    const label = contain ? '🔍 넓게 보기' : '🖼 꽉 채우기';
+    document.querySelectorAll('.fit-toggle-btn').forEach((b) => {
+      const t = b.querySelector('.fit-text');
+      if (t) t.textContent = label; else b.textContent = label;
+      b.classList.toggle('fit-covered', !contain);
+      b.setAttribute('aria-label', contain ? '화면 맞춤: 넓게 보기 (누르면 꽉 채우기)' : '화면 맞춤: 꽉 채우기 (누르면 넓게 보기)');
+      b.title = contain ? '아이들 3명이 다 보이게 넓게 보기 — 누르면 꽉 채우기' : '화면을 꽉 채우기 — 누르면 넓게 보기';
+    });
+    if (els.screenStage) {
+      els.screenStage.classList.toggle('fit-contain', contain);
+      els.screenStage.classList.toggle('fit-cover', !contain);
+    }
+    if (video) video.style.objectFit = contain ? 'contain' : 'cover';
+  }
+  function toggleFitMode() {
+    state.fitMode = state.fitMode === 'cover' ? 'contain' : 'cover';
+    updateFitUI();
   }
 
   // ---------------------------------------------------------------- home UI
@@ -184,7 +269,7 @@
       key: 60,
       prog: [1, 5, 6, 4],
       seed: 770 + bpm,
-      duration: 60,
+      duration: 75,
       tag: '외부 노래',
       colorA: '#a78bfa',
       colorB: '#ff9ad2',
@@ -324,6 +409,14 @@
     els.btnReadyDemo.addEventListener('click', () => { if (game.phase === 'ready') resolveReady('demo'); });
     els.btnReadyHome.addEventListener('click', () => { if (game.phase === 'ready') resolveReady('home'); });
 
+    document.querySelectorAll('.js-fs-toggle').forEach((b) => b.addEventListener('click', toggleFullscreen));
+    document.addEventListener('fullscreenchange', updateFullscreenUI);
+    document.addEventListener('webkitfullscreenchange', updateFullscreenUI);
+    document.addEventListener('fullscreenerror', () => showToast('전체 화면으로 전환하지 못했어요.'));
+    document.querySelectorAll('.fit-toggle-btn').forEach((b) => b.addEventListener('click', toggleFitMode));
+    updateFullscreenUI();
+    updateFitUI();
+
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && game.phase === 'playing') togglePause(true);
     });
@@ -337,6 +430,111 @@
       const ctx = engine.init();
       if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
     } catch (e) { console.warn('audio init failed', e); }
+  }
+
+  // ---- offline pre-render: one AudioBuffer per track (prevents music stutter) ----
+  function trackAudioKey(track) {
+    if (!track) return '';
+    return [track.id || track.title, track.bpm, track.bars || 0, track.duration].join(':');
+  }
+  function validateAudioBuffer(buffer, track) {
+    if (!buffer) throw new Error('오디오 버퍼가 없어요');
+    if (!buffer.numberOfChannels || !buffer.length) throw new Error('빈 오디오 버퍼예요');
+    const expect = Math.round((track ? track.duration : buffer.duration) * buffer.sampleRate);
+    if (Math.abs(buffer.length - expect) > 1) throw new Error(`버퍼 길이 불일치 (${buffer.length} vs ${expect})`);
+    let peak = 0, rmsSum = 0, bad = 0;
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const d = buffer.getChannelData(c);
+      for (let i = 0; i < d.length; i++) {
+        const v = d[i];
+        if (!isFinite(v)) { bad++; continue; }
+        const a = v < 0 ? -v : v;
+        if (a > peak) peak = a;
+        rmsSum += v * v;
+      }
+    }
+    if (bad > 0) throw new Error(`버퍼에 NaN/무한대 값 ${bad}개`);
+    const rms = Math.sqrt(rmsSum / (buffer.length * buffer.numberOfChannels));
+    if (peak < 0.0005 || rms < 0.0001) throw new Error(`무음 버퍼 (peak=${peak.toFixed(5)}, rms=${rms.toFixed(5)})`);
+    return { peak, rms, length: buffer.length, duration: buffer.duration, sampleRate: buffer.sampleRate, channels: buffer.numberOfChannels };
+  }
+  function getPreparedAudio(track) {
+    if (!track || track.isExternal || track.isCustom) return null;
+    return preparedBuffers.get(trackAudioKey(track)) || null;
+  }
+  function setReadyMusicNote(text, ok) {
+    if (!els.readyMusicNote) return;
+    els.readyMusicNote.textContent = text;
+    els.readyMusicNote.classList.toggle('ok', !!ok);
+  }
+  function refreshReadyMusicNote(track) {
+    if (!track) { setReadyMusicNote('', false); return; }
+    if (track.isExternal) { setReadyMusicNote('📺 외부 노래 (무음)', true); return; }
+    if (track.isCustom) { setReadyMusicNote('🎧 내 노래 재생', true); return; }
+    if (getPreparedAudio(track)) setReadyMusicNote('🎵 음악 준비 완료!', true);
+    else setReadyMusicNote('🎵 음악 미리 준비 중…', false);
+  }
+  function prepareTrackAudio(track) {
+    game.audioPrepKey = '';
+    game.audioPrepPromise = null;
+    if (!track || track.isExternal || track.isCustom) return Promise.resolve(null);
+    const key = trackAudioKey(track);
+    if (preparedBuffers.has(key)) {
+      const cached = preparedBuffers.get(key);
+      game.audioPrepKey = key;
+      game.audioPrepPromise = Promise.resolve(cached);
+      return game.audioPrepPromise;
+    }
+    setReadyMusicNote('🎵 음악 미리 준비 중…', false);
+    const p = (async () => {
+      try {
+        const buffer = await DP.tracks.renderTrackToBuffer(track, PRERENDER_SAMPLE_RATE);
+        const stats = validateAudioBuffer(buffer, track);
+        buffer.__dpStats = stats; // diagnostics/tests only
+        if (preparedBuffers.size >= MAX_PREPARED_BUFFERS) {
+          const oldest = preparedBuffers.keys().next().value;
+          preparedBuffers.delete(oldest);
+        }
+        preparedBuffers.set(key, buffer);
+        if (game.song && trackAudioKey(game.song) === key && game.phase === 'ready') {
+          setReadyMusicNote('🎵 음악 준비 완료!', true);
+        }
+        return buffer;
+      } catch (e) {
+        console.warn('[dance-party] 오프라인 음악 사전 렌더링 실패 → 실시간 스케줄러로 대체합니다', e);
+        if (game.song && trackAudioKey(game.song) === key && game.phase === 'ready') {
+          setReadyMusicNote('🎵 음악 준비됨 (실시간 합성)', true);
+        }
+        return null;
+      }
+    })();
+    game.audioPrepKey = key;
+    game.audioPrepPromise = p;
+    return p;
+  }
+  async function ensureAudioReady() {
+    const track = game.song;
+    if (!track || track.isExternal || track.isCustom) return null;
+    const key = trackAudioKey(track);
+    if (preparedBuffers.has(key)) return preparedBuffers.get(key);
+    const p = game.audioPrepPromise;
+    if (!p || game.audioPrepKey !== key) return null;
+    let shown = false, done = false;
+    const timer = setTimeout(() => {
+      if (done) return;
+      shown = true;
+      setLoading(true, '🎵 음악을 미리 준비하고 있어요…', 100, '처음 한 번만 만들면 다음부터는 바로 시작돼요!');
+    }, 450);
+    let guard = null;
+    const timeout = new Promise((res) => { guard = setTimeout(() => res(null), 15000); });
+    try {
+      return await Promise.race([p, timeout]);
+    } finally {
+      done = true;
+      clearTimeout(timer);
+      clearTimeout(guard);
+      if (shown) hideLoading();
+    }
   }
 
   function startMusic(track) {
@@ -361,6 +559,29 @@
     const ctx = engine && engine.ctx;
     if (!ctx) { synth.fallbackStart = performance.now(); synth.startCtx = 0; return; }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    // 1) Preferred path: play the ONE pre-rendered AudioBuffer. It runs on the audio
+    //    thread, so main-thread MediaPipe inference load cannot stutter the music.
+    const prepared = getPreparedAudio(track);
+    if (prepared) {
+      try {
+        const g = (synth.session = ctx.createGain());
+        g.gain.value = 1;
+        g.connect(ctx.destination);
+        const src = (synth.source = ctx.createBufferSource());
+        src.buffer = prepared;
+        src.connect(g);
+        const startAt = (synth.startCtx = ctx.currentTime + 0.08);
+        src.start(startAt);
+        synth.totalSteps = 0; synth.nextStep = 0; synth.stepSec = 0; synth.music = null;
+        return;
+      } catch (e) {
+        console.warn('[dance-party] 사전 렌더 버퍼 재생 실패 → 실시간 스케줄러로 대체', e);
+        try { if (synth.source) synth.source.disconnect(); } catch (e2) { /* ignore */ }
+        try { if (synth.session) synth.session.disconnect(); } catch (e2) { /* ignore */ }
+        synth.source = null; synth.session = null; synth.startCtx = 0;
+      }
+    }
+    // 2) Fallback: live Web Audio step scheduler (only when offline rendering failed)
     synth.session = engine.newSession();
     synth.music = new DP.tracks.TrackMusic(track);
     synth.startCtx = ctx.currentTime + 0.2;
@@ -402,6 +623,18 @@
   function stopMusic() {
     if (synth.timer) clearInterval(synth.timer);
     synth.timer = null;
+    if (synth.source) {
+      const src = synth.source;
+      synth.source = null;
+      try { src.onended = null; } catch (e) { /* ignore */ }
+      if (engine && engine.ctx && engine.ctx.state === 'running') {
+        // let the 30ms gain fade above finish first, then stop & disconnect the node
+        setTimeout(() => { try { src.stop(); } catch (e) { /* ignore */ } try { src.disconnect(); } catch (e) { /* ignore */ } }, 420);
+      } else {
+        try { src.stop(); } catch (e) { /* ignore */ }
+        try { src.disconnect(); } catch (e) { /* ignore */ }
+      }
+    }
     synth.startCtx = 0;
     synth.fallbackStart = 0;
     synth.nextStep = 0;
@@ -438,8 +671,11 @@
     if (!window.isSecureContext) {
       throw new Error('카메라를 쓰려면 HTTPS 주소로 열어야 해요. (GitHub Pages는 자동으로 HTTPS예요!)');
     }
+    // Ask for a wide 16:9 stream so 1~3 kids fit comfortably in the frame.
+    const wide = { width: { ideal: 1280 }, height: { ideal: 720 }, aspectRatio: { ideal: 16 / 9 } };
     const attempts = [
-      { audio: false, video: { facingMode: { ideal: state.facing }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } },
+      { audio: false, video: Object.assign({ facingMode: { ideal: state.facing }, frameRate: { ideal: 30 } }, wide) },
+      { audio: false, video: Object.assign({ facingMode: { ideal: state.facing } }, wide) },
       { audio: false, video: { facingMode: state.facing } },
       { audio: false, video: true },
     ];
@@ -525,7 +761,9 @@
     if (!landmarker || game.demo) return;
     if (!video || video.readyState < 2 || !video.videoWidth) return;
     const now = performance.now();
-    if (now - game.lastDetect < 55 || video.currentTime === game.lastVideoTime) return;
+    // Throttle MediaPipe inference to ~16fps (55~65ms interval) instead of every frame;
+    // canvas rendering/animations still run at 60fps. Cuts mobile CPU load & heat a lot.
+    if (now - game.lastDetect < DETECT_INTERVAL_MS || video.currentTime === game.lastVideoTime) return;
     game.lastDetect = now;
     game.lastVideoTime = video.currentTime;
     try {
@@ -817,6 +1055,7 @@
     els.btnReadyDemo.classList.toggle('hidden', !!game.demo);
     els.btnStartAnyway.classList.toggle('hidden', !!game.demo);
     els.readyWaitNote.textContent = game.demo ? '준비 중…' : '카메라 화면을 확인하는 중…';
+    refreshReadyMusicNote(song);
     updateReadyStatus();
   }
 
@@ -871,6 +1110,7 @@
     if (game.timelapse) { try { game.timelapse.stop(); } catch (e) { /* ignore */ } game.timelapse = null; }
     game.song = track;
     game.demo = false;
+    prepareTrackAudio(track); // start off-line pre-render right away (finishes during camera/AI load & ready wait)
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
     game.blockIdx = -1; game.blockFinalized = true;
@@ -917,6 +1157,8 @@
     if (choice === 'home') { quitToHome(); return; }
     if (choice === 'demo') { stopCamera(); await startDemo(); return; }
     if (game.phase !== 'ready') return;
+    await ensureAudioReady();
+    if (game.phase !== 'ready') return;
     game.phase = 'countdown';
     await runCountdown();
     if (game.phase !== 'countdown') return;
@@ -929,6 +1171,7 @@
     if (game.tlUrl) { try { URL.revokeObjectURL(game.tlUrl); } catch (e) { /* ignore */ } game.tlUrl = null; }
     game.song = track;
     game.demo = true;
+    prepareTrackAudio(track);
     game.timeline = DP.tracks.buildChoreoTimeline(track, state.playerCount);
     game.players = makePlayers(state.playerCount);
     game.blockIdx = -1; game.blockFinalized = true;
@@ -943,6 +1186,8 @@
     const choice = await waitForReadyChoice();
     hideReadyOverlay();
     if (choice === 'home' || game.phase !== 'ready') { if (choice === 'home') quitToHome(); return; }
+    await ensureAudioReady();
+    if (game.phase !== 'ready') return;
     game.phase = 'countdown';
     await runCountdown();
     if (game.phase !== 'countdown') return;
@@ -1341,12 +1586,43 @@
   }
 
   // -------------------------------------------------------------- stage draw
+  // Fits a video frame of vw×vh pixels into a cw×ch stage box.
+  //   contain (🔍 넓게 보기): whole camera frame visible, letterboxed/pillarboxed
+  //   cover   (🖼 꽉 채우기): fills the box completely, cropping equally on both sides
+  // Skeletons, zone dividers and zone chips all use this SAME rect, so overlay
+  // coordinates stay aligned with the actual displayed video in both modes.
+  function computeVideoRect(cw, ch, vw, vh, fit) {
+    if (!(cw > 0 && ch > 0)) return { dx: 0, dy: 0, dw: 0, dh: 0 };
+    if (!(vw > 0 && vh > 0)) return { dx: 0, dy: 0, dw: cw, dh: ch };
+    const s = fit === 'cover' ? Math.max(cw / vw, ch / vh) : Math.min(cw / vw, ch / vh);
+    const dw = vw * s, dh = vh * s;
+    return { dx: (cw - dw) / 2, dy: (ch - dh) / 2, dw, dh };
+  }
+
   function stageRect(cw, ch) {
-    const hasVideo = !game.demo && video.readyState >= 2 && video.videoWidth > 0;
-    const aspect = hasVideo ? video.videoWidth / video.videoHeight : 16 / 9;
-    let dw = cw, dh = cw / aspect;
-    if (dh > ch) { dh = ch; dw = ch * aspect; }
-    return { dx: (cw - dw) / 2, dy: (ch - dh) / 2, dw, dh, hasVideo };
+    const hasVideo = !game.demo && video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0;
+    const fit = state.fitMode === 'cover' ? 'cover' : 'contain';
+    if (!hasVideo) return { dx: 0, dy: 0, dw: cw, dh: ch, hasVideo: false, fit };
+    const rect = computeVideoRect(cw, ch, video.videoWidth, video.videoHeight, fit);
+    return Object.assign(rect, { hasVideo: true, fit });
+  }
+
+  // Positions the DOM zone chips over the VISIBLE part of the video rect (letterbox-aware).
+  function updateZoneOverlayLayout(cw, ch, r) {
+    const x = Math.max(0, r.dx);
+    const y = Math.max(0, r.dy);
+    const w = Math.max(0, Math.min(cw, r.dx + r.dw) - x);
+    const h = Math.max(0, Math.min(ch, r.dy + r.dh) - y);
+    const key = Math.round(cw) + ',' + Math.round(ch) + ',' + Math.round(r.dx) + ',' + Math.round(r.dy) + ',' + Math.round(r.dw) + ',' + Math.round(r.dh) + ',' + r.fit;
+    if (game._zlKey !== key) {
+      game._zlKey = key;
+      els.zoneLabels.style.setProperty('--zl-x', x.toFixed(1) + 'px');
+      els.zoneLabels.style.setProperty('--zl-y', y.toFixed(1) + 'px');
+      els.zoneLabels.style.setProperty('--zl-w', w.toFixed(1) + 'px');
+      els.zoneLabels.style.setProperty('--zl-h', h.toFixed(1) + 'px');
+    }
+    const letterboxY = r.hasVideo && r.fit === 'contain' && r.dh < ch * 0.82;
+    els.screenStage.classList.toggle('letterbox-y', !!letterboxY);
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -1472,6 +1748,7 @@
     ctx.fillStyle = '#140a2e';
     ctx.fillRect(0, 0, cw, ch);
     const r = stageRect(cw, ch);
+    updateZoneOverlayLayout(cw, ch, r);
     if (r.hasVideo) {
       ctx.save();
       ctx.translate(cw, 0); ctx.scale(-1, 1);
@@ -1509,6 +1786,15 @@
     if (!game.demo) {
       const zones = game.zones || [];
       const assigned = new Set();
+      // Keep skeletons inside the visible video rect (letterbox bars stay clean).
+      const clipVideo = r.hasVideo;
+      if (clipVideo) {
+        const vx = Math.max(0, r.dx), vy = Math.max(0, r.dy);
+        const vw = Math.max(0, Math.min(cw, r.dx + r.dw) - vx);
+        const vh = Math.max(0, Math.min(ch, r.dy + r.dh) - vy);
+        ctx.save();
+        ctx.beginPath(); ctx.rect(vx, vy, vw, vh); ctx.clip();
+      }
       for (let i = 0; i < zones.length; i++) {
         if (!zones[i]) continue;
         assigned.add(zones[i].lm);
@@ -1518,6 +1804,7 @@
       for (const lm of lmList) {
         if (!assigned.has(lm)) drawSkeleton(ctx, lm, r, 'rgba(255,255,255,0.45)', 2.4);
       }
+      if (clipVideo) ctx.restore();
     } else {
       drawDemoZones(ctx, r, ts);
     }
@@ -1649,6 +1936,23 @@
       setScreen: showScreen,
       resolveReady,
       updateReadyStatus,
+      computeVideoRect,
+      stageRect,
+      toggleFitMode,
+      setFitMode: (m) => { state.fitMode = m === 'cover' ? 'cover' : 'contain'; updateFitUI(); },
+      toggleFullscreen,
+      updateFullscreenUI,
+      prepareTrackAudio,
+      validateAudioBuffer,
+      getPreparedAudio,
+      getPreparedCount: () => preparedBuffers.size,
+      clearPrepared: () => preparedBuffers.clear(),
+      showReadyOverlay,
+      hideReadyOverlay,
+      updateZoneOverlayLayout,
+      synth,
+      DETECT_INTERVAL_MS,
+      PRERENDER_SAMPLE_RATE,
     },
   };
 
