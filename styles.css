@@ -678,6 +678,8 @@ button { font-family: inherit; }
   .next-body { flex-direction: row; gap: 6px; align-items: center; }
   .next-stick { width: 46px; height: 56px; }
   .next-name { font-size: clamp(.72rem, 3.2vw, .95rem); white-space: normal; text-align: center; }
+  .next-coaches { flex-wrap: nowrap; }
+  .next-coach { min-width: 0; }
   .hud-song { max-width: 24vw; }
   .rec-pill { padding: 4px 8px; }
   .float-e { display: none; }
@@ -687,6 +689,27 @@ button { font-family: inherit; }
   .ready-badge .rb-state { display: none; }
   .ready-title { white-space: normal; }
   .ready-wait-note { flex-basis: 100%; order: 8; white-space: normal; }
+}
+/* Narrow portrait phones (390x844): keep the HUD, score panels and next-routine card readable */
+@media (orientation: portrait) and (max-width: 480px) {
+  .hud-top { gap: 6px; padding: calc(6px + env(safe-area-inset-top)) 8px 10px; }
+  .hud-song { max-width: 30vw; font-size: .82rem; }
+  .hud-progress { min-width: 18px; }
+  .rec-pill { display: none; }
+  .hud-right { gap: 5px; }
+  .hud-time { font-size: .66rem; }
+  .hud-right .fs-icon-btn .fs-text { display: none; }
+  .hud-right .fs-icon-btn { min-width: 32px; width: 32px; height: 32px; padding: 0; }
+  .hud-right .icon-btn { width: 32px; height: 32px; font-size: 14px; }
+  .player-panel .pp-top { flex-wrap: wrap; justify-content: center; column-gap: 4px; row-gap: 0; }
+  .pp-judge { flex-basis: 100%; text-align: center; line-height: 1.05; }
+  .pp-badge { font-size: .68rem; padding: 0 6px; }
+  .pp-acc { font-size: .6rem; padding: 0 5px; }
+  .next-card { width: min(94vw, 360px); }
+  .next-coaches { width: 100%; gap: 4px; }
+  .next-coach { flex: 1 1 0; max-width: none; padding: 3px 4px; }
+  .nc-emoji { font-size: 1.05rem; }
+  .nc-name { font-size: .7rem; line-height: 1.05; }
 }
 @media (orientation: landscape) {
   .pose-overlay { top: calc(48px + env(safe-area-inset-top)); }
