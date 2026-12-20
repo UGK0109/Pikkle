@@ -80,7 +80,7 @@
   // Playing a single AudioBufferSourceNode keeps music smooth even while MediaPipe runs.
   const preparedBuffers = new Map();
   const MAX_PREPARED_BUFFERS = 2;
-  const PRERENDER_SAMPLE_RATE = 44100;
+  const PRERENDER_SAMPLE_RATE = 32000; // mono pre-render rate: fast on phones, ample for the synth
   const DETECT_INTERVAL_MS = 62; // ~16fps MediaPipe inference (55~65ms) to cut mobile CPU/heat
   let toastTimer = null;
 

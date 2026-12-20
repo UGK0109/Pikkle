@@ -426,9 +426,12 @@
 
   // -------------------------------------------------------------- AudioEngine
   class AudioEngine {
-    constructor() {
+    constructor(opts) {
       this.ctx = null;
       this.ready = false;
+      // lite mode = fewer nodes per voice, used by the offline pre-renderer so
+      // rendering a whole 65~85s track stays fast on phones (same events & timbre family).
+      this.lite = !!(opts && opts.lite);
     }
     // Builds the master chain (compressor + master gain + delay send + noise buffer)
     // on any BaseAudioContext — both the live AudioContext and an OfflineAudioContext.
@@ -510,19 +513,33 @@
       const ctx = this.ctx;
       const src = ctx.createBufferSource();
       src.buffer = this.noise; src.loop = true;
-      const f = ctx.createBiquadFilter();
-      f.type = o.type || 'highpass'; f.frequency.value = o.freq; f.Q.value = o.q || 0.8;
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
       g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.vel), t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
-      src.connect(f); f.connect(g); g.connect(o.dest);
+      if (this.lite) {
+        src.connect(g); g.connect(o.dest);
+      } else {
+        const f = ctx.createBiquadFilter();
+        f.type = o.type || 'highpass'; f.frequency.value = o.freq; f.Q.value = o.q || 0.8;
+        src.connect(f); f.connect(g); g.connect(o.dest);
+      }
       src.start(t, Math.random() * 1.0);
       src.stop(t + o.dur + 0.03);
     }
     bass(t, midi, dur, vel, type, cutoff, dest) {
       const ctx = this.ctx;
       const f = mtof(midi);
+      if (this.lite) {
+        const o = ctx.createOscillator(); o.type = type || 'triangle'; o.frequency.value = f;
+        const g = ctx.createGain(); const peak = 0.30 * vel;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(peak, t + 0.01);
+        g.gain.setValueAtTime(peak, t + Math.max(0.03, dur * 0.7));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.07, dur));
+        o.connect(g); g.connect(dest); o.start(t); o.stop(t + dur + 0.06);
+        return;
+      }
       const o = ctx.createOscillator(); o.type = type || 'triangle'; o.frequency.value = f;
       const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = f;
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.1;
@@ -547,6 +564,15 @@
     pluck(t, midi, dur, vel, type, cutoff, dest) {
       const ctx = this.ctx;
       const d = Math.max(0.06, dur);
+      if (this.lite) {
+        const o = ctx.createOscillator(); o.type = type || 'triangle'; o.frequency.value = mtof(midi);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0003, 0.15 * vel), t + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d * 0.95 + 0.04);
+        o.connect(g); g.connect(dest); o.start(t); o.stop(t + d + 0.08);
+        return;
+      }
       const o = ctx.createOscillator(); o.type = type || 'triangle'; o.frequency.value = mtof(midi);
       const o2 = ctx.createOscillator(); o2.type = 'triangle'; o2.frequency.value = mtof(midi); o2.detune.value = 6;
       const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
@@ -563,6 +589,18 @@
     pad(t, midis, dur, vel, type, dest) {
       const ctx = this.ctx;
       const d = Math.max(0.2, dur);
+      if (this.lite) {
+        midis.forEach((m) => {
+          const o = ctx.createOscillator(); o.type = type || 'triangle'; o.frequency.value = mtof(m);
+          const g = ctx.createGain(); const peak = 0.09 * vel;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.linearRampToValueAtTime(peak, t + Math.min(0.22, d * 0.3));
+          g.gain.setValueAtTime(peak, t + Math.max(0.25, d * 0.8));
+          g.gain.linearRampToValueAtTime(0.0001, t + d + 0.12);
+          o.connect(g); g.connect(dest); o.start(t); o.stop(t + d + 0.18);
+        });
+        return;
+      }
       midis.forEach((m, idx) => {
         const o = ctx.createOscillator();
         o.type = type || 'triangle';
@@ -582,6 +620,18 @@
     lead(t, midi, dur, vel, type, cutoff, send, dest) {
       const ctx = this.ctx;
       const d = Math.max(0.09, dur);
+      if (this.lite) {
+        const g = ctx.createGain(); const peak = 0.12 * vel;
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(Math.max(0.0003, peak), t + 0.012);
+        g.gain.setValueAtTime(peak, t + Math.max(0.03, d * 0.65));
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.07);
+        g.connect(dest);
+        if (send) { const sg = ctx.createGain(); sg.gain.value = send; g.connect(sg); sg.connect(this.delay); }
+        const o = ctx.createOscillator(); o.type = type || 'square'; o.frequency.value = mtof(midi);
+        o.connect(g); o.start(t); o.stop(t + d + 0.1);
+        return;
+      }
       const g = ctx.createGain();
       const peak = 0.12 * vel;
       g.gain.setValueAtTime(0.0001, t);
@@ -602,40 +652,73 @@
     }
   }
 
-  // Renders a whole track's Web Audio event graph into ONE stereo AudioBuffer with an
-  // OfflineAudioContext. During play only a single AudioBufferSourceNode runs, so heavy
-  // main-thread work (MediaPipe inference) can no longer cause audio drop-outs.
-  // The buffer length is frames = round(track.duration * sampleRate) so its duration
-  // matches the gameplay timeline (track.duration) exactly (within half a sample).
+  // Renders a whole track's Web Audio events into ONE AudioBuffer with OfflineAudioContext.
+  // During play only a single AudioBufferSourceNode runs, so heavy main-thread work
+  // (MediaPipe inference) can no longer cause audio drop-outs.
+  //
+  // Performance: a single OfflineAudioContext holding every node of an 80-second song
+  // renders painfully slowly on phones (its whole node graph is traversed every quantum).
+  // So we render 2-bar chunks in sequence, each with a 3s pre-roll that re-plays the
+  // previous bar (notes, pad tails and delay echoes across the boundary), then copy each
+  // chunk's core into one final mono AudioBuffer. The result length is
+  // round(track.duration * sampleRate) so its duration matches the timeline exactly
+  // (within half a sample).
   async function renderTrackToBuffer(track, sampleRate) {
     const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
     if (!OAC) throw new Error('OfflineAudioContext is not supported in this browser');
     if (!track || !track.duration || !track.bars) throw new Error('Invalid track for offline render');
-    const sr = Math.max(8000, Math.round(sampleRate || 44100));
-    const frames = Math.max(1, Math.round(track.duration * sr));
-    const octx = new OAC(2, frames, sr);
-    const offline = new AudioEngine();
-    offline.buildGraph(octx);
+    const sr = Math.min(44100, Math.max(8000, Math.round(sampleRate || 32000)));
+    const totalFrames = Math.max(1, Math.round(track.duration * sr));
     const music = new TrackMusic(track);
-    const dest = offline.master;
-    for (let step = 0; step < music.totalSteps; step++) {
-      const t = step * music.stepSec;
-      if (t >= track.duration) break;
-      const list = music.events[step];
-      for (let i = 0; i < list.length; i++) offline.playEvent(list[i], t, music.stepSec, dest);
-    }
-    // Tiny fade over the last ~80ms so the buffer never ends with a click, while the
-    // timeline length stays identical to track.duration.
+    const stepSec = music.stepSec;
+    const totalSteps = music.totalSteps;
+    let out;
     try {
-      const mg = offline.master.gain;
-      const fadeStart = Math.max(0, track.duration - 0.08);
-      mg.setValueAtTime(0.9, 0);
-      mg.setValueAtTime(0.9, fadeStart);
-      mg.linearRampToValueAtTime(0.0001, track.duration);
-    } catch (e) { /* keep default master gain if automation fails */ }
-    const buffer = await octx.startRendering();
-    if (!buffer || !buffer.length) throw new Error('Offline render returned an empty buffer');
-    return buffer;
+      out = new AudioBuffer({ length: totalFrames, numberOfChannels: 1, sampleRate: sr });
+    } catch (e) {
+      out = new OAC(1, 1, sr).createBuffer(1, totalFrames, sr);
+    }
+    const outData = out.getChannelData(0);
+    const STEPS_PER_CHUNK = 32; // 2 bars per chunk
+    const PRE_ROLL_SEC = 3.0;  // longer than 1 bar (max 2.31s at 104 BPM) + note tails
+    const MASTER_GAIN = 0.82;  // headroom for the lite offline voices (peak stays < 1.0)
+    for (let chunkStartStep = 0; chunkStartStep < totalSteps; chunkStartStep += STEPS_PER_CHUNK) {
+      const chunkEndStep = Math.min(totalSteps, chunkStartStep + STEPS_PER_CHUNK);
+      const isLast = chunkEndStep >= totalSteps;
+      const startTime = chunkStartStep * stepSec;
+      const endTime = chunkEndStep * stepSec;
+      const startSample = Math.min(totalFrames, Math.round(startTime * sr));
+      const endSample = isLast ? totalFrames : Math.min(totalFrames, Math.round(endTime * sr));
+      const coreFrames = endSample - startSample;
+      if (coreFrames <= 0) continue;
+      const preRollSamples = chunkStartStep === 0 ? 0 : Math.min(startSample, Math.round(PRE_ROLL_SEC * sr));
+      const renderStartTime = startSample / sr - preRollSamples / sr;
+      const frames = coreFrames + preRollSamples;
+      const octx = new OAC(1, frames, sr);
+      const offline = new AudioEngine({ lite: true });
+      offline.buildGraph(octx);
+      offline.master.gain.value = MASTER_GAIN;
+      const dest = offline.master;
+      const firstStep = Math.max(0, Math.ceil(renderStartTime / stepSec - 1e-6));
+      for (let step = firstStep; step < chunkEndStep; step++) {
+        const t = step * stepSec;
+        const local = t - renderStartTime;
+        if (local < -1e-6) continue;
+        if (local >= frames / sr) break;
+        const list = music.events[step];
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) offline.playEvent(list[i], Math.max(0, local), stepSec, dest);
+      }
+      const rendered = await octx.startRendering();
+      if (!rendered || !rendered.length) throw new Error('Offline render returned an empty chunk');
+      const src = rendered.getChannelData(0);
+      outData.set(src.subarray(preRollSamples, preRollSamples + coreFrames), startSample);
+    }
+    // Tiny fade-out over the last ~80ms so the track never ends with a click; the
+    // timeline length stays identical to track.duration.
+    const fadeFrames = Math.min(totalFrames, Math.round(0.08 * sr));
+    for (let i = 0; i < fadeFrames; i++) outData[totalFrames - fadeFrames + i] *= 1 - i / fadeFrames;
+    return out;
   }
 
   // ------------------------------------------------------- choreography map
