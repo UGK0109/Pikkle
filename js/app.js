@@ -979,6 +979,7 @@
     els.poseCount.textContent = idx + 1;
     els.poseTotal.textContent = blocks.length;
     els.coachMode.dataset.mode = blk.mode || 'sync';
+    els.coachMode.dataset.short = `${blk.sectionLabel}·${blk.mode === 'point' ? '🔥포인트' : blk.mode === 'relay' ? '🔁릴레이' : (multi ? '🤝칼군무' : '🕺안무')}`;
     els.coachMode.textContent = multi ? `${blk.sectionLabel} · ${modeText(blk, multi)}` : `${blk.sectionLabel} · ${blk.beats}박 연속 안무`;
     game.coachLive = [];
     if (!multi) {

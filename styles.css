@@ -706,25 +706,26 @@ button { font-family: inherit; }
   .icon-btn { width: clamp(34px, 6.5vh, 42px); height: clamp(34px, 6.5vh, 42px); font-size: clamp(14px, 2.6vh, 18px); }
   .icon-btn.fs-icon-btn { width: auto; min-width: clamp(34px, 6.5vh, 42px); height: clamp(34px, 6.5vh, 42px); padding: 0 9px; font-size: clamp(.56rem, 1.55vh, .74rem); }
 
-  .pose-overlay { top: calc(clamp(38px, 7.4vh, 50px) + env(safe-area-inset-top)); gap: 6px; }
-  .coach-panel { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 6px 8px; border-radius: 14px; }
+  .pose-overlay { top: calc(clamp(38px, 7.4vh, 50px) + env(safe-area-inset-top)); gap: 6px; width: 98vw; }
+  .coach-panel { position: relative; display: flex; align-items: center; gap: 6px; padding: 3px 6px 8px; border-radius: 14px; flex: 0 0 auto; }
   .coach-panel.single { display: block; padding: 0; }
   .coach-panel .pose-timer { position: absolute; left: 6px; right: 6px; bottom: 3px; margin: 0; height: 4px; }
   .coach-panel.single .pose-timer { left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0 0 14px 14px; }
-  .coach-strip { flex-direction: column; justify-content: center; gap: 1px; padding: 0 2px; font-size: clamp(.52rem, 1.5vh, .7rem); text-align: center; }
-  .coach-strip .coach-mode { font-size: .9em; padding: 1px 6px; max-width: 116px; overflow: hidden; text-overflow: ellipsis; }
+  .coach-strip { flex: 0 0 66px; flex-direction: column; justify-content: center; gap: 1px; padding: 0 2px; font-size: clamp(.5rem, 1.4vh, .68rem); text-align: center; }
+  .coach-strip .coach-mode { font-size: 0; padding: 1px 4px; max-width: 62px; white-space: normal; line-height: 1.05; }
+  .coach-strip .coach-mode::after { content: attr(data-short); font-size: clamp(.46rem, 1.25vh, .6rem); }
   .coach-cards { gap: 5px; }
   .coach-card.multi {
     display: grid;
-    grid-template-columns: clamp(52px, 15.5vh, 104px) minmax(0, 1fr);
+    grid-template-columns: clamp(56px, 16.5vh, 108px) minmax(0, 1fr);
     grid-template-rows: auto auto;
-    align-items: center; column-gap: 5px; row-gap: 0;
-    width: clamp(116px, calc((100vw - 300px) / var(--n, 1)), 228px);
-    padding: 2px 6px 3px 3px;
+    align-items: center; column-gap: 4px; row-gap: 0;
+    width: clamp(104px, calc((100vw - 368px) / var(--n, 1)), 184px);
+    padding: 2px 5px 3px 3px;
     border-width: 2px; border-radius: 12px;
     box-shadow: 0 2px 0 rgba(0, 0, 0, .22), 0 0 10px rgba(0, 0, 0, .16);
   }
-  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(60px, 17vh, 118px); overflow: visible; }
+  .coach-figure { grid-row: 1 / span 2; width: 100%; height: clamp(62px, 18vh, 122px); overflow: visible; }
   .coach-top { grid-column: 2; }
   .coach-badge { font-size: clamp(.56rem, 1.6vh, .82rem); padding: 0 6px; }
   .coach-tag { font-size: clamp(.46rem, 1.3vh, .64rem); }
@@ -735,22 +736,25 @@ button { font-family: inherit; }
   .pose-card { min-width: 0; max-width: 46vw; padding: 3px 8px 5px; border-radius: 14px; box-shadow: 0 4px 12px rgba(0, 0, 0, .3), 0 0 0 3px var(--pose-color); }
   .pose-head { font-size: clamp(.5rem, 1.35vh, .66rem); margin-bottom: 0; }
   .pose-main { gap: 5px; }
-  .pose-stick { width: clamp(56px, 16vh, 108px); height: clamp(66px, 20vh, 130px); }
+  .pose-stick { width: clamp(64px, 18vh, 120px); height: clamp(76px, 22vh, 146px); }
   .pose-emoji { font-size: clamp(.72rem, 2vh, 1.1rem); }
   .pose-name { font-size: clamp(.86rem, 2.7vh, 1.4rem); }
   .coach-move-tag { margin-top: 1px; font-size: clamp(.5rem, 1.35vh, .68rem); padding: 1px 6px; }
   .coach-subhint { display: none; }
 
-  .next-card { flex-direction: row; align-items: center; gap: 4px; margin-top: 0; padding: 3px 6px; border-radius: 12px; min-width: 0; max-width: 32vw; }
+  .next-card { flex: 0 1 auto; flex-direction: row; align-items: center; gap: 4px; margin-top: 0; padding: 3px 6px; border-radius: 12px; min-width: 0; max-width: 33vw; }
+  .coach-panel.multi ~ .next-card { flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 2px; }
+  .coach-panel.multi ~ .next-card .next-label { text-align: center; }
+  .coach-panel.multi ~ .next-card .next-body { align-items: stretch; }
+  .next-coaches { gap: 3px; justify-content: center; }
+  .next-coach { flex: 1 1 0; min-width: 0; max-width: none; padding: 2px 3px; }
   .next-label { font-size: clamp(.48rem, 1.3vh, .64rem); }
   .next-stick { width: clamp(34px, 10vh, 64px); height: clamp(40px, 12vh, 78px); }
   .next-emoji { font-size: clamp(.7rem, 2vh, 1rem); }
-  .next-name { font-size: clamp(.5rem, 1.4vh, .72rem); white-space: normal; text-align: center; line-height: 1.05; }
-  .next-coaches { gap: 3px; }
-  .next-coach { min-width: 0; padding: 2px 4px; }
+  .next-name { font-size: clamp(.52rem, 1.45vh, .74rem); white-space: normal; text-align: center; line-height: 1.05; }
   .nc-badge { font-size: clamp(.44rem, 1.2vh, .6rem); }
   .nc-emoji { font-size: clamp(.62rem, 1.8vh, .9rem); }
-  .nc-name { font-size: clamp(.46rem, 1.25vh, .64rem); white-space: normal; text-align: center; line-height: 1.05; }
+  .nc-name { font-size: clamp(.52rem, 1.45vh, .72rem); white-space: normal; text-align: center; line-height: 1.02; word-break: keep-all; }
 
   .players-bar { grid-template-columns: repeat(var(--n, 1), minmax(0, min(230px, 32vw))); gap: 6px; padding: 6px 8px calc(4px + env(safe-area-inset-bottom)); }
   .player-panel {
@@ -787,9 +791,9 @@ button { font-family: inherit; }
 @media (orientation: landscape) and (max-height: 500px) {
   /* extra-tight values for phones held sideways (844x390, 915x412) */
   .pose-overlay { top: calc(46px + env(safe-area-inset-top)); }
-  .coach-strip .coach-mode { max-width: 100px; }
-  .coach-card.multi { width: clamp(112px, calc((100vw - 300px) / var(--n, 1)), 180px); }
-  .next-card { max-width: 28vw; }
+  .coach-strip .coach-mode { max-width: 60px; }
+  .coach-card.multi { width: clamp(104px, calc((100vw - 368px) / var(--n, 1)), 184px); }
+  .next-card { max-width: 33vw; }
   .ready-kicker { display: none; }
   .ready-title { white-space: normal; max-width: 25vw; line-height: 1.05; }
   .ready-wait-note { white-space: normal; max-width: 22vw; line-height: 1.1; }
