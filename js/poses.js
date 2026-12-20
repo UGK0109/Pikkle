@@ -813,44 +813,46 @@
   }
 
   // --------------------------------------------------- accuracy evaluator
+  // Point features are normalised per axis by the dancer's own proportions:
+  //   x in shoulder-width units, y in torso-length units.
+  // This makes the comparison independent of camera distance and also absorbs
+  // the difference between cartoon proportions and real human proportions
+  // (e.g. a raised hand is compared as "how many torso lengths above the shoulder").
   function geoFromJoints(j) {
     const shMid = midP(j.shL, j.shR), hipMid = midP(j.hipL, j.hipR);
     const sw = Math.max(Math.hypot(j.shR.x - j.shL.x, j.shR.y - j.shL.y), 4);
+    const torsoLen = Math.max(Math.hypot(shMid.x - hipMid.x, shMid.y - hipMid.y), 4);
     return {
-      shMid, hipMid, sw, shL: j.shL, shR: j.shR, elL: j.elL, elR: j.elR, wrL: j.wrL, wrR: j.wrR,
-      hipL: j.hipL, hipR: j.hipR, knL: j.knL, knR: j.knR, anL: j.anL, anR: j.anR, head: j.head, vis: null,
+      shMid, hipMid, sw, torsoLen, shL: j.shL, shR: j.shR, elL: j.elL, elR: j.elR, wrL: j.wrL, wrR: j.wrR,
+      hipL: j.hipL, hipR: j.hipR, knL: j.knL, knR: j.knR, anL: j.anL, anR: j.anR, head: j.head,
     };
   }
   function geoFromInfo(I) {
-    const lm = I._lm;
-    const v = (i) => (lm && lm[i] && lm[i].visibility != null ? lm[i].visibility : 1);
+    const shMid = I.shMid, hipMid = I.hipMid;
     return {
-      shMid: I.shMid, hipMid: I.hipMid, sw: Math.max(I.sw, 0.02), shL: I.shL, shR: I.shR,
-      elL: I.elL, elR: I.elR, wrL: I.wrL, wrR: I.wrR, hipL: I.hipL, hipR: I.hipR,
-      knL: I.knL, knR: I.knR, anL: I.anL, anR: I.anR, head: I.nose,
-      vis: {
-        wrL: v(15), wrR: v(16), elL: v(13), elR: v(14), shL: v(11), shR: v(12), hipL: v(23), hipR: v(24),
-        knL: v(25), knR: v(26), anL: v(27), anR: v(28), head: v(0),
-      },
+      shMid, hipMid, sw: Math.max(I.sw, 0.02),
+      torsoLen: Math.max(Math.hypot(shMid.x - hipMid.x, shMid.y - hipMid.y), 0.02),
+      shL: I.shL, shR: I.shR, elL: I.elL, elR: I.elR, wrL: I.wrL, wrR: I.wrR,
+      hipL: I.hipL, hipR: I.hipR, knL: I.knL, knR: I.knR, anL: I.anL, anR: I.anR, head: I.nose,
     };
   }
 
-  // Each feature is compared in shoulder-width units, so it is independent of
-  // distance from the camera and of where in the frame the player stands.
+  // Each feature is compared in body-scaled units (x: shoulder widths, y: torso
+  // lengths), so it is independent of distance from the camera and of where in
+  // the frame the player stands.
   const FEATURES = [
-    { id: 'wrL', kind: 'p', pt: 'wrL', ref: 'shMid', vis: 'wrL', base: 1.0, tol: 0.66 },
-    { id: 'wrR', kind: 'p', pt: 'wrR', ref: 'shMid', vis: 'wrR', base: 1.0, tol: 0.66 },
-    { id: 'elL', kind: 'p', pt: 'elL', ref: 'shMid', vis: 'elL', base: 0.42, tol: 0.75 },
-    { id: 'elR', kind: 'p', pt: 'elR', ref: 'shMid', vis: 'elR', base: 0.42, tol: 0.75 },
-    { id: 'knL', kind: 'p', pt: 'knL', ref: 'hipMid', vis: 'knL', leg: true, base: 0.30, tol: 0.58 },
-    { id: 'knR', kind: 'p', pt: 'knR', ref: 'hipMid', vis: 'knR', leg: true, base: 0.30, tol: 0.58 },
-    { id: 'anL', kind: 'p', pt: 'anL', ref: 'hipMid', vis: 'anL', leg: true, base: 0.26, tol: 0.62 },
-    { id: 'anR', kind: 'p', pt: 'anR', ref: 'hipMid', vis: 'anR', leg: true, base: 0.26, tol: 0.62 },
-    { id: 'head', kind: 'p', pt: 'head', ref: 'shMid', vis: 'head', base: 0.40, tol: 0.55 },
-    { id: 'shTilt', kind: 's', calc: (g) => (g.shR.y - g.shL.y) / g.sw, base: 0.42, tol: 0.40 },
-    { id: 'lean', kind: 's', calc: (g) => (g.shMid.x - g.hipMid.x) / g.sw, base: 0.55, tol: 0.42 },
-    { id: 'torsoH', kind: 's', calc: (g) => (g.hipMid.y - g.shMid.y) / g.sw, base: 0.36, tol: 0.55 },
-    { id: 'hipTilt', kind: 's', calc: (g) => (g.hipR.y - g.hipL.y) / g.sw, base: 0.16, tol: 0.38 },
+    { id: 'wrL', kind: 'p', pt: 'wrL', ref: 'shMid', vis: 'wrL', base: 1.0, tol: 0.56 },
+    { id: 'wrR', kind: 'p', pt: 'wrR', ref: 'shMid', vis: 'wrR', base: 1.0, tol: 0.56 },
+    { id: 'elL', kind: 'p', pt: 'elL', ref: 'shMid', vis: 'elL', base: 0.42, tol: 0.62 },
+    { id: 'elR', kind: 'p', pt: 'elR', ref: 'shMid', vis: 'elR', base: 0.42, tol: 0.62 },
+    { id: 'knL', kind: 'p', pt: 'knL', ref: 'hipMid', vis: 'knL', leg: true, base: 0.30, tol: 0.46 },
+    { id: 'knR', kind: 'p', pt: 'knR', ref: 'hipMid', vis: 'knR', leg: true, base: 0.30, tol: 0.46 },
+    { id: 'anL', kind: 'p', pt: 'anL', ref: 'hipMid', vis: 'anL', leg: true, base: 0.26, tol: 0.50 },
+    { id: 'anR', kind: 'p', pt: 'anR', ref: 'hipMid', vis: 'anR', leg: true, base: 0.26, tol: 0.50 },
+    { id: 'head', kind: 'p', pt: 'head', ref: 'shMid', vis: 'head', base: 0.40, tol: 0.46 },
+    { id: 'shTilt', kind: 's', calc: (g) => (g.shR.y - g.shL.y) / g.sw, base: 0.42, tol: 0.34 },
+    { id: 'lean', kind: 's', calc: (g) => (g.shMid.x - g.hipMid.x) / g.torsoLen, base: 0.55, tol: 0.36 },
+    { id: 'hipTilt', kind: 's', calc: (g) => (g.hipR.y - g.hipL.y) / g.sw, base: 0.16, tol: 0.32 },
   ];
   function featuresOf(g) {
     const out = {};
@@ -858,7 +860,7 @@
       if (f.kind === 'p') {
         const p = g[f.pt], r = g[f.ref];
         if (!p || !r) { out[f.id] = null; continue; }
-        out[f.id] = { x: (p.x - r.x) / g.sw, y: (p.y - r.y) / g.sw };
+        out[f.id] = { x: (p.x - r.x) / g.sw, y: (p.y - r.y) / g.torsoLen };
       } else {
         const v = f.calc(g);
         out[f.id] = isFinite(v) ? v : 0;
@@ -887,7 +889,6 @@
     try {
       exp = featuresOf(geoFromJoints(routineJointSet(rt, phase)));
       const I = buildInfo(landmarks, aspect || 16 / 9);
-      I._lm = landmarks;
       obs = featuresOf(geoFromInfo(I));
     } catch (e) {
       return { accuracy: 0, pct: 0, score: 0, match: false };
