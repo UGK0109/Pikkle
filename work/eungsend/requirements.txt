@@ -1,0 +1,6 @@
+# 응전송 runtime dependencies (PC desktop GUI + QR code).
+# server.py / transcoder.py (LAN transfer server, mobile UI, MP4 transcode manager: stdlib only).
+qrcode[pil]>=7.4
+pillow>=10.0
+# Build-only (installed by the GitHub Actions workflow):
+# pyinstaller>=6.0
